@@ -81,7 +81,8 @@ function syncNavigation() {
 		if (iconNode) iconNode.innerHTML = icon(link.dataset.icon || "file", 18);
 		const params = new URLSearchParams();
 		if (view !== "dashboard") params.set("view", view);
-		if (state.current && viewTabs[view]) params.set("caseId", state.current.id);
+		// 工作台入口必须回到完整案件列表，不能携带当前案件 ID 继续停留在详情页。
+		if (state.current && view !== "dashboard" && viewTabs[view]) params.set("caseId", state.current.id);
 		link.href = `/cases${params.size ? `?${params}` : ""}`;
 	}
 }
@@ -139,7 +140,7 @@ async function loadCases() {
 }
 
 function renderDashboard() {
-	breadcrumb.textContent = "案件工作台";
+	breadcrumb.textContent = "全部案件";
 	// 摘要与待办均从当前案件字段计算，避免工作台展示演示数据。
 	const visible = state.cases
 		.filter((item) => {
@@ -875,7 +876,7 @@ function render() {
 	// 详情页需要锁定视口高度，工作台则保持自然滚动。
 	caseMain?.classList.toggle("is-case-detail", Boolean(state.current) && !state.error);
 	if (state.error) {
-		breadcrumb.textContent = "案件工作台";
+		breadcrumb.textContent = "全部案件";
 		root.innerHTML = `<div class="case-error"><h1>案件数据无法载入</h1><p>${e(state.error)}</p><button class="btn" data-action="retry">重新载入</button></div>`;
 		return;
 	}
