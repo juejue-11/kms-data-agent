@@ -1,8 +1,14 @@
 // HTTP 层只处理身份、协议和传输，问答生命周期由 AgentService 统一管理。
+
+import { randomUUID } from "node:crypto";
 import { createReadStream, type Stats, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import type { AgentService } from "../agent/agent-service.ts";
+import { CaseStore } from "../cases/case-store.ts";
+import { listPptxPageMedia, readPptxPageMedia } from "../cases/pptx-media.ts";
+import { createPdfReport, createPptxReport } from "../cases/report-export.ts";
+import type { CaseHypothesis, ComplaintCase } from "../cases/types.ts";
 import { repositoryRoot } from "../config.ts";
 import { AppError, isTerminal } from "../contracts/protocol.ts";
 import { checkOrigin, createIdentity } from "./identity.ts";
@@ -12,14 +18,116 @@ function json(response: ServerResponse, status: number, body: unknown): void {
 	response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
 	response.end(JSON.stringify(body));
 }
-async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
+function parseAnalysis(reply: string, current: ComplaintCase): CaseHypothesis[] {
+	const match = reply.match(/\{[\s\S]*\}/);
+	if (!match) throw new AppError("INVALID_AGENT_RESPONSE", 502, "Agent 未返回结构化分析");
+	let value: unknown;
+	try {
+		value = JSON.parse(match[0]);
+	} catch {
+		throw new AppError("INVALID_AGENT_RESPONSE", 502, "Agent 返回的分析格式无效");
+	}
+	if (
+		!value ||
+		typeof value !== "object" ||
+		Array.isArray(value) ||
+		!Array.isArray((value as Record<string, unknown>).hypotheses)
+	)
+		throw new AppError("INVALID_AGENT_RESPONSE", 502, "Agent 返回的分析格式无效");
+	const hypotheses = (value as { hypotheses: unknown[] }).hypotheses;
+	if (hypotheses.length > 12) throw new AppError("INVALID_AGENT_RESPONSE", 502, "Agent 返回的假设数量超出限制");
+	const evidenceIds = new Set(current.evidence.map((item) => item.id));
+	return hypotheses.map((item, index) => {
+		if (!item || typeof item !== "object" || Array.isArray(item))
+			throw new AppError("INVALID_AGENT_RESPONSE", 502, `第 ${index + 1} 条假设格式无效`);
+		const raw = item as Record<string, unknown>;
+		if (
+			typeof raw.title !== "string" ||
+			(raw.category !== "occurrence" && raw.category !== "escape") ||
+			typeof raw.rationale !== "string" ||
+			typeof raw.check !== "string"
+		)
+			throw new AppError("INVALID_AGENT_RESPONSE", 502, `第 ${index + 1} 条假设缺少必要内容`);
+		const existing = current.hypotheses.find(
+			(hypothesis) => hypothesis.title === raw.title && hypothesis.category === raw.category,
+		);
+		const citations = (input: unknown): string[] =>
+			Array.isArray(input)
+				? [...new Set(input.filter((id): id is string => typeof id === "string" && evidenceIds.has(id)))]
+				: [];
+		const supportIds = citations(raw.supportIds);
+		const counterIds = citations(raw.counterIds);
+		return {
+			id: existing?.id ?? randomUUID(),
+			title: raw.title.trim().slice(0, 300),
+			category: raw.category,
+			rationale: raw.rationale.trim().slice(0, 3000),
+			check: raw.check.trim().slice(0, 3000),
+			counterCondition: typeof raw.counterCondition === "string" ? raw.counterCondition.trim().slice(0, 3000) : "",
+			status: supportIds.length > 0 ? "supported" : "pending",
+			supportIds,
+			counterIds,
+		};
+	});
+}
+async function analyzeCase(
+	service: AgentService,
+	cases: CaseStore,
+	ownerId: string,
+	caseId: string,
+): Promise<ComplaintCase> {
+	const current = cases.get(ownerId, caseId);
+	const temporary = service.create(ownerId);
+	try {
+		const prompt = [
+			"请根据下列客诉资料与正式证据整理调查假设。",
+			"只可引用证据清单中的证据编号。没有证据支持时留空引用并明确列出待核查内容。",
+			"不要把假设写成事实，不要把未经验证的流出原因写成结论。",
+			"规格、实测和数量须逐字使用案件字段原值。不要重新计算公差边界、差值或百分比。",
+			"分别考虑发生原因和流出原因。若资料不足，可少量提出待验证假设。",
+			'仅返回 JSON，对象结构为 {"hypotheses":[{"title":"...","category":"occurrence 或 escape","rationale":"...","check":"...","counterCondition":"...","supportIds":[],"counterIds":[]}]}。',
+			JSON.stringify({
+				case: {
+					title: current.title,
+					customer: current.customer,
+					part: current.part,
+					description: current.description,
+					spec: current.spec,
+					measured: current.measured,
+					quantity: current.quantity,
+					stage: current.stage,
+				},
+				evidence: current.evidence.map(({ id, title, kind, source, location, date, excerpt }) => ({
+					id,
+					title,
+					kind,
+					source,
+					location,
+					date,
+					excerpt,
+				})),
+			}),
+		].join("\n\n");
+		const submission = service.submit(ownerId, temporary.sessionId, { requestId: randomUUID(), message: prompt });
+		if (!submission.done) throw new AppError("MODEL_UNAVAILABLE", 503);
+		const result = await submission.done;
+		if (result.status !== "succeeded") throw new AppError(result.errorCode ?? "MODEL_UNAVAILABLE", 503);
+		const hypotheses = parseAnalysis(result.reply, current);
+		return cases.update(ownerId, caseId, { hypotheses });
+	} finally {
+		await service.delete(ownerId, temporary.sessionId);
+	}
+}
+async function body(request: IncomingMessage, maxBytes = 70000): Promise<Record<string, unknown>> {
 	// 接收正文时累加大小，防止无界缓存；最终仍由业务服务校验字段。
 	if (!request.headers["content-type"]?.startsWith("application/json")) throw new AppError("INVALID_INPUT", 400);
+	const contentLength = Number(request.headers["content-length"] ?? 0);
+	if (Number.isSafeInteger(contentLength) && contentLength > maxBytes) throw new AppError("INVALID_INPUT", 413);
 	const parts: Buffer[] = [];
 	let size = 0;
 	for await (const chunk of request) {
 		size += chunk.length;
-		if (size > 70000) throw new AppError("INVALID_INPUT", 400);
+		if (size > maxBytes) throw new AppError("INVALID_INPUT", 413);
 		parts.push(Buffer.from(chunk));
 	}
 	try {
@@ -30,7 +138,7 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
 		throw new AppError("INVALID_INPUT", 400);
 	}
 }
-export function createHttpServer(service: AgentService, dataDir: string) {
+export function createHttpServer(service: AgentService, dataDir: string, cases = new CaseStore(dataDir)) {
 	const identity = createIdentity(dataDir);
 	const staticRoot = resolve(repositoryRoot, "web-ui");
 	const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
@@ -41,10 +149,11 @@ export function createHttpServer(service: AgentService, dataDir: string) {
 		if (!url.pathname.startsWith("/api/")) {
 			// 仅公开 web-ui 下的文件，解析后的绝对路径必须仍位于静态根目录内。
 			if (request.method !== "GET" && request.method !== "HEAD") throw new AppError("NOT_FOUND", 404);
-			const path = resolve(
-				staticRoot,
-				`.${decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)}`,
-			);
+			const publicPath =
+				url.pathname === "/cases" || url.pathname === "/cases/"
+					? "/cases/index.html"
+					: decodeURIComponent(url.pathname);
+			const path = resolve(staticRoot, `.${publicPath === "/" ? "/index.html" : publicPath}`);
 			if (!path.startsWith(`${staticRoot}${sep}`)) throw new AppError("NOT_FOUND", 404);
 			let stat: Stats;
 			try {
@@ -71,6 +180,125 @@ export function createHttpServer(service: AgentService, dataDir: string) {
 		const ownerId = identity(request, response);
 		// ownerId 只能取自服务器验证的 Cookie，忽略请求正文中的身份声明。
 		const parts = url.pathname.split("/").filter(Boolean);
+		if (parts[1] === "cases") {
+			if (parts.length === 2 && request.method === "GET") {
+				json(response, 200, cases.ensureInitialCases(ownerId, resolve(repositoryRoot, "..", "客诉报告")));
+				return;
+			}
+			if (parts.length === 2 && request.method === "POST") {
+				json(response, 201, cases.create(ownerId, await body(request)));
+				return;
+			}
+			const caseId = parts[2];
+			if (!caseId) throw new AppError("CASE_NOT_FOUND", 404);
+			if (
+				parts.length === 6 &&
+				parts[3] === "attachments" &&
+				parts[5] === "page-media" &&
+				request.method === "GET"
+			) {
+				const page = Number(url.searchParams.get("page"));
+				if (!Number.isSafeInteger(page) || page < 1 || page > 1000)
+					throw new AppError("INVALID_INPUT", 400, "报告页码无效");
+				const attachment = cases.attachmentBytes(ownerId, caseId, parts[4]!);
+				json(response, 200, { page, images: listPptxPageMedia(attachment.bytes, page) });
+				return;
+			}
+			if (
+				parts.length === 7 &&
+				parts[3] === "attachments" &&
+				parts[5] === "page-media" &&
+				request.method === "GET"
+			) {
+				const page = Number(url.searchParams.get("page"));
+				if (!Number.isSafeInteger(page) || page < 1 || page > 1000)
+					throw new AppError("INVALID_INPUT", 400, "报告页码无效");
+				const attachment = cases.attachmentBytes(ownerId, caseId, parts[4]!);
+				const media = readPptxPageMedia(attachment.bytes, page, parts[6]!);
+				if (!media) throw new AppError("ATTACHMENT_NOT_FOUND", 404);
+				response.writeHead(200, {
+					"Content-Type": media.type,
+					"Content-Length": media.bytes.byteLength,
+					"Cache-Control": "private, no-store",
+				});
+				response.end(media.bytes);
+				return;
+			}
+			if (parts.length === 3 && request.method === "GET") {
+				json(response, 200, cases.get(ownerId, caseId));
+				return;
+			}
+			if (parts.length === 7 && parts[3] === "reports" && parts[5] === "exports" && request.method === "GET") {
+				const exported = cases.reportExportBytes(ownerId, caseId, parts[4]!, parts[6]!);
+				response.writeHead(200, {
+					"Content-Type":
+						exported.format === "pdf"
+							? "application/pdf"
+							: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+					"Content-Length": exported.bytes.byteLength,
+					"Content-Disposition": `attachment; filename="report.${exported.format}"; filename*=UTF-8''${encodeURIComponent(exported.fileName)}`,
+					"Cache-Control": "private, no-store",
+				});
+				response.end(exported.bytes);
+				return;
+			}
+			if (parts.length === 6 && parts[3] === "reports" && parts[5] === "export" && request.method === "GET") {
+				const format = url.searchParams.get("format");
+				if (format !== "pdf" && format !== "pptx")
+					throw new AppError("INVALID_INPUT", 400, "请选择 PDF 或 PPTX 格式");
+				const current = cases.get(ownerId, caseId);
+				const report = current.reports.find((item) => item.id === parts[4]);
+				if (!report) throw new AppError("REPORT_NOT_FOUND", 404);
+				const bytes = format === "pdf" ? await createPdfReport(report) : await createPptxReport(report);
+				const exportEntry = cases.saveReportExport(ownerId, caseId, report.id, format, bytes);
+				response.writeHead(200, {
+					"Content-Type":
+						format === "pdf"
+							? "application/pdf"
+							: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+					"Content-Length": bytes.byteLength,
+					"Content-Disposition": `attachment; filename="report.${format}"; filename*=UTF-8''${encodeURIComponent(exportEntry.fileName)}`,
+					"Cache-Control": "private, no-store",
+				});
+				response.end(bytes);
+				return;
+			}
+			if (parts.length === 3 && request.method === "PATCH") {
+				json(response, 200, cases.update(ownerId, caseId, await body(request)));
+				return;
+			}
+			if (parts.length === 3 && request.method === "DELETE") {
+				cases.remove(ownerId, caseId);
+				json(response, 200, { id: caseId, deleted: true });
+				return;
+			}
+			if (parts.length === 4 && parts[3] === "analyze" && request.method === "POST") {
+				json(response, 200, await analyzeCase(service, cases, ownerId, caseId));
+				return;
+			}
+			if (parts.length === 4 && parts[3] === "attachments" && request.method === "POST") {
+				// 附件正文使用单独上限，允许 8MB 文件编码后的 JSON 请求通过。
+				json(response, 201, cases.saveAttachment(ownerId, caseId, await body(request, 12 * 1024 * 1024)));
+				return;
+			}
+			if (parts.length === 5 && parts[3] === "attachments" && request.method === "GET") {
+				const attachment = cases.attachmentBytes(ownerId, caseId, parts[4]!);
+				const safeName = attachment.name.replace(/[\r\n"\\]/g, "_");
+				const encodedName = encodeURIComponent(safeName).replace(
+					/[!'()*]/g,
+					(character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+				);
+				response.writeHead(200, {
+					"Content-Type": attachment.type,
+					"Content-Length": attachment.bytes.byteLength,
+					"Content-Disposition": `inline; filename="attachment"; filename*=UTF-8''${encodedName}`,
+					"Cache-Control": "private, no-store",
+				});
+				response.end(attachment.bytes);
+				return;
+			}
+			throw new AppError("NOT_FOUND", 404);
+		}
 		if (parts[1] !== "sessions") throw new AppError("NOT_FOUND", 404);
 		const limit = Number(url.searchParams.get("limit") ?? 50);
 		if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new AppError("INVALID_INPUT", 400);

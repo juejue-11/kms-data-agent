@@ -485,7 +485,11 @@ function renderLiveRequest(request) {
 	if (!findRequestMessage(request.requestId, "user-message") && request.messageText) {
 		// 受理后尚未落盘的短暂窗口里，历史中的用户消息可能还没有 requestId。
 		const lastUser = Array.from(chatBox.querySelectorAll(".message.user-message")).at(-1);
-		if (lastUser && !lastUser.dataset.requestId && lastUser.querySelector(".msg-text")?.textContent === request.messageText)
+		if (
+			lastUser &&
+			!lastUser.dataset.requestId &&
+			lastUser.querySelector(".msg-text")?.textContent === request.messageText
+		)
 			lastUser.dataset.requestId = request.requestId;
 		else addMessage(request.messageText, "user-message", { requestId: request.requestId });
 	}

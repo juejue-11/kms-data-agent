@@ -107,7 +107,8 @@
 				heading.className = "session-group-heading";
 				heading.textContent = label;
 				group.appendChild(heading);
-				for (const session of entries) group.appendChild(this.sessionItem(session, selectedId, busy, label, running));
+				for (const session of entries)
+					group.appendChild(this.sessionItem(session, selectedId, busy, label, running));
 				this.list.appendChild(group);
 			}
 		}

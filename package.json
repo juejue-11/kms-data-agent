@@ -63,6 +63,7 @@
 		"@anthropic-ai/sandbox-runtime": "0.0.26",
 		"@biomejs/biome": "2.3.5",
 		"@types/node": "22.19.19",
+		"@types/pdfkit": "0.17.7",
 		"esbuild": "0.28.2",
 		"husky": "9.1.7",
 		"pnpm": "11.15.1",
@@ -79,6 +80,9 @@
 	},
 	"dependencies": {
 		"cors": "2.8.6",
-		"express": "5.2.1"
+		"express": "5.2.1",
+		"fflate": "0.8.3",
+		"pdfkit": "0.20.2",
+		"pptxgenjs": "4.0.1"
 	}
 }
