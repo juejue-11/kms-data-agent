@@ -1,0 +1,11 @@
+{
+  "name": "kms-wake-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KMS 本地语音唤醒服务",
+  "type": "commonjs",
+  "dependencies": {
+    "sherpa-onnx-node": "2.0.1",
+    "ws": "8.23.0"
+  }
+}
