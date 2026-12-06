@@ -12,6 +12,9 @@ const runStatus = document.getElementById("run-status");
 const usageStatus = document.getElementById("usage-status");
 const usageDetails = document.getElementById("usage-details");
 const usageSummary = document.getElementById("usage-summary");
+const processSelector = document.getElementById("process-selector");
+const processMenu = document.getElementById("process-menu");
+const uploadEvidenceLink = document.getElementById("upload-evidence-link");
 const usageFields = {
 	input: document.getElementById("usage-input"),
 	output: document.getElementById("usage-output"),
@@ -47,6 +50,19 @@ const evidencePreviewText = document.getElementById("evidence-preview-text");
 const evidencePreviewError = document.getElementById("evidence-preview-error");
 const evidencePreviewLink = document.getElementById("evidence-preview-link");
 const evidencePreviewClose = document.getElementById("evidence-preview-close");
+const caseContext = document.getElementById("chat-case-context");
+const caseContextName = document.getElementById("chat-case-name");
+const caseContextLink = document.getElementById("chat-case-link");
+const hypothesisDialog = document.getElementById("case-hypothesis-dialog");
+const hypothesisForm = document.getElementById("case-hypothesis-form");
+const hypothesisTarget = document.getElementById("case-hypothesis-target");
+const hypothesisSources = document.getElementById("case-hypothesis-sources");
+const hypothesisError = document.getElementById("case-hypothesis-error");
+const hypothesisSave = document.getElementById("case-hypothesis-save");
+const hypothesisCancel = document.getElementById("case-hypothesis-cancel");
+const launchParams = new URLSearchParams(location.search);
+const launchCaseId = launchParams.get("caseId");
+const launchCaseView = launchParams.get("caseView");
 
 const SELECTED_SESSION_KEY = "pcb.selectedSessionId";
 const NEW_SESSION_TITLE = "新会话";
@@ -54,6 +70,8 @@ const MAX_SESSION_TITLE_LENGTH = 100;
 
 const state = {
 	sessionId: null,
+	caseId: null,
+	caseRecord: null,
 	sessions: [],
 	viewGeneration: 0,
 	// runs 以 sessionId 为键保存本页面所有进行中的请求，activeRequest 只是其中绑定到当前视图的那个。
@@ -77,6 +95,7 @@ const MIN_INPUT_HEIGHT_PX = 28;
 const MAX_INPUT_HEIGHT_PX = 160;
 const jumpToLatestButton = document.getElementById("jump-to-latest");
 let evidencePreviewGeneration = 0;
+let hypothesisDraft;
 
 const RECONCILE_DELAY_MS = 1500;
 
@@ -86,10 +105,12 @@ const workspace = new window.PcbWorkspace({
 	onDelete: requestDeleteSession,
 	sessionTitle: sessionDisplayTitle,
 	onExample: (question) => {
-		// 示例与普通输入共用同一发送路径；繁忙时保留用户草稿。
+		// 示例先填入输入框，已有草稿时保留原文。
 		if (state.activeRequest || state.loadingSession || state.creatingSession || state.deletingSessionId) return;
-		userInput.value = question;
-		void sendMessage();
+		if (!userInput.value.trim()) userInput.value = question;
+		storeComposerDraft();
+		resizeUserInput();
+		userInput.focus();
 	},
 });
 
@@ -99,6 +120,66 @@ function isRecord(value) {
 
 function asObject(value) {
 	return isRecord(value) ? value : {};
+}
+
+function draftKey() {
+	return `pcb.chatDraft.${state.sessionId || state.caseId || "new"}`;
+}
+
+function storeComposerDraft(key = draftKey(), text = userInput.value) {
+	try {
+		if (text) sessionStorage.setItem(key, text);
+		else sessionStorage.removeItem(key);
+	} catch {
+		// 会话存储不可用时仍可正常发送消息。
+	}
+}
+
+function restoreComposerDraft() {
+	try {
+		userInput.value = sessionStorage.getItem(draftKey()) || "";
+	} catch {
+		userInput.value = "";
+	}
+	resizeUserInput();
+}
+
+function casePage(caseId, view = "analysis") {
+	const params = new URLSearchParams({ caseId });
+	if (view !== "overview") params.set("view", view);
+	return `/cases?${params}`;
+}
+
+function clearLaunchCaseUrl() {
+	if (!location.search || !new URLSearchParams(location.search).has("caseId")) return;
+	history.replaceState(null, "", "/");
+	window.PcbModuleNavigation.syncLocation();
+}
+
+async function loadCaseContext(caseId, generation = state.viewGeneration) {
+	state.caseId = caseId || null;
+	state.caseRecord = null;
+	caseContext.hidden = !caseId;
+	userInput.placeholder = caseId ? "询问本案的证据、原因或下一步验证…" : "描述你遇到的 PCB 异常现象…";
+	// 上传入口指向真实的案件资料与证据页；有案件时保留案件上下文。
+	uploadEvidenceLink.href = caseId ? casePage(caseId, "evidence") : "/cases?view=evidence";
+	if (!caseId) return;
+
+	const view =
+		caseId === launchCaseId &&
+		["overview", "evidence", "analysis", "query", "actions", "reports"].includes(launchCaseView)
+			? launchCaseView
+			: "analysis";
+	caseContextName.textContent = "正在载入当前案件…";
+	caseContextLink.href = casePage(caseId, view);
+	try {
+		const record = await api.getCase(caseId);
+		if (generation !== state.viewGeneration) return;
+		state.caseRecord = record;
+		caseContextName.textContent = `当前案件 · ${record.title}`;
+	} catch {
+		if (generation === state.viewGeneration) caseContextName.textContent = "案件无法打开。请返回工作台核对案件。";
+	}
 }
 
 function safeStorageGet(key) {
@@ -151,6 +232,12 @@ function setConnection(connected, description = "") {
 	connectionDesc.textContent = description || (connected ? "会话数据已同步" : "请确认后端已启动");
 }
 
+function sessionLoadError(error) {
+	return error.code === "UNAUTHENTICATED"
+		? "访问身份验证失败，请使用原来的访问地址，或联系管理员恢复访问。"
+		: "会话加载失败，请刷新对话列表后重试。";
+}
+
 function setRunStatus(text = "", isError = false) {
 	runStatus.textContent = text;
 	runStatus.classList.toggle("error", isError);
@@ -164,6 +251,37 @@ function setSending(sending) {
 	sendBtn.dataset.sending = String(sending);
 	sendBtn.setAttribute("aria-label", sending ? "正在生成回答" : "发送消息");
 	chatBox.setAttribute("aria-busy", String(sending));
+	// 生成期间输入框不可编辑，工序入口同步禁用并收起。
+	if (processSelector) {
+		processSelector.disabled = sending;
+		if (sending) closeProcessMenu();
+	}
+}
+
+// 工序选择把真实工序写进输入框，作为本轮排查的上下文，不做装饰性菜单。
+function closeProcessMenu(restoreFocus = false) {
+	if (!processMenu || processMenu.hidden) return;
+	processMenu.hidden = true;
+	processSelector.setAttribute("aria-expanded", "false");
+	if (restoreFocus) processSelector.focus();
+}
+
+function openProcessMenu() {
+	if (!processMenu || processSelector.disabled) return;
+	processMenu.hidden = false;
+	processSelector.setAttribute("aria-expanded", "true");
+	processMenu.querySelector("button")?.focus();
+}
+
+function insertProcessName(name) {
+	const token = `发生工序：${name}`;
+	const current = userInput.value.trimEnd();
+	// 同一工序不重复追加，避免用户多次点选后出现重复描述。
+	if (!current.includes(token)) userInput.value = current ? `${current}\n${token}` : token;
+	storeComposerDraft();
+	resizeUserInput();
+	closeProcessMenu();
+	userInput.focus();
 }
 
 function currentRequest(request) {
@@ -231,7 +349,7 @@ function updateChatBottomPadding() {
 }
 
 function addWelcome() {
-	workspace.showWelcome();
+	workspace.showWelcome(state.caseId ? "case-welcome-template" : "welcome-template");
 }
 
 function messageContent(message) {
@@ -252,11 +370,12 @@ function sourceKind(source) {
 	if (sourceType.includes("knowledge") || sourceType === "kb" || sourceType === "知识库") return "kb";
 	if (sourceType.includes("local") || sourceType === "本地") return "local";
 	if (sourceType.includes("web") || sourceType === "网络") return "web";
+	if (sourceType === "case") return "case";
 	return "unknown";
 }
 
 function sourceKindLabel(source) {
-	const labels = { kb: "知识库", local: "本地降级", web: "网络", unknown: "来源" };
+	const labels = { kb: "知识库", local: "本地降级", web: "网络", case: "案件证据", unknown: "来源" };
 	return labels[sourceKind(source)];
 }
 
@@ -288,22 +407,21 @@ async function openEvidencePreview(evidenceId) {
 		evidencePreviewKind.className = `badge ${kind}`;
 		evidencePreviewKind.textContent = sourceKindLabel(source);
 		evidencePreviewTitle.textContent = sourceTitle(source);
-		evidencePreviewLocation.textContent = [
-			source.documentId ? `文档 ${source.documentId}` : "",
-			source.chunkId ? `片段 ${source.chunkId}` : "",
-			source.page === undefined || source.page === null ? "" : `第 ${source.page} 页`,
-		]
-			.filter(Boolean)
-			.join(" · ");
+		evidencePreviewLocation.textContent = source.location || (source.page == null ? "" : `第 ${source.page} 页`);
 		evidencePreviewText.replaceChildren(
 			window.renderEvidenceMarkdown(
 				typeof source.text === "string" ? source.text : "没有可展示的证据片段。",
 				sourceTitle(source),
 			),
 		);
-		const url = typeof source.url === "string" && /^https?:\/\//i.test(source.url) ? source.url : "";
+		const url =
+			typeof source.url === "string" &&
+			(/^https?:\/\//i.test(source.url) || (kind === "case" && /^\/(?:cases\?|api\/cases\/)/.test(source.url)))
+				? source.url
+				: "";
 		if (url) {
 			evidencePreviewLink.href = url;
+			evidencePreviewLink.textContent = kind === "case" ? "查看案件来源" : "打开原始来源";
 			evidencePreviewLink.hidden = false;
 		}
 	} catch (error) {
@@ -324,6 +442,142 @@ function appendCitationWarning(bubble, citationValidation) {
 	warning.textContent = invalidIds.length ? `无法定位引用：${invalidIds.join(", ")}` : "部分引用无法定位";
 	bubble.appendChild(warning);
 }
+
+function answerSection(bubble, title) {
+	const heading = Array.from(bubble.querySelectorAll(".msg-text :is(h1,h2,h3,h4)")).find(
+		(item) => item.textContent.trim() === title,
+	);
+	if (!heading) return "";
+	const paragraphs = [];
+	for (
+		let element = heading.nextElementSibling;
+		element && !/^H[1-6]$/.test(element.tagName);
+		element = element.nextElementSibling
+	) {
+		const copy = element.cloneNode(true);
+		for (const citation of copy.querySelectorAll("[data-preview-evidence]")) citation.remove();
+		paragraphs.push(copy.textContent.trim());
+	}
+	return paragraphs.filter(Boolean).join("\n");
+}
+
+function addCaseHypothesisAction(bubble, text, requestId) {
+	if (
+		!state.caseRecord ||
+		!requestId ||
+		!text?.trim() ||
+		bubble.querySelector(".save-case-hypothesis, .saved-case-hypothesis")
+	)
+		return;
+	if (
+		state.caseRecord.hypotheses.some(
+			(item) => item.sourceSessionId === state.sessionId && item.sourceRequestId === requestId,
+		)
+	) {
+		bubble.append(caseHypothesisLink(state.caseId));
+		return;
+	}
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = "save-case-hypothesis";
+	button.textContent = "保存为待验证假设";
+	button.addEventListener("click", () => void previewCaseHypothesis(bubble, requestId));
+	bubble.append(button);
+}
+
+function caseHypothesisLink(caseId) {
+	const link = document.createElement("a");
+	link.className = "saved-case-hypothesis";
+	link.href = casePage(caseId);
+	link.textContent = "查看已保存的假设";
+	return link;
+}
+
+async function previewCaseHypothesis(bubble, requestId) {
+	if (!state.caseRecord || hypothesisDialog.open) return;
+	const { caseRecord, sessionId } = state;
+	const draft = { caseId: caseRecord.id, sessionId, requestId };
+	hypothesisDraft = draft;
+	hypothesisForm.reset();
+	hypothesisError.textContent = "";
+	hypothesisTarget.textContent = `案件 · ${caseRecord.title}`;
+	hypothesisForm.elements.rationale.value = answerSection(bubble, "待验证假设").slice(0, 3000);
+	hypothesisForm.elements.check.value = answerSection(bubble, "下一步验证").slice(0, 3000);
+	for (const element of hypothesisSources.querySelectorAll("label, p")) element.remove();
+	const message = document.createElement("p");
+	message.textContent = "正在读取回答引用…";
+	hypothesisSources.append(message);
+	hypothesisSave.disabled = true;
+	hypothesisDialog.showModal();
+
+	// 只预选本条回答实际引用的、仍在案件中的正式证据。
+	const ids = new Set(
+		Array.from(bubble.querySelectorAll("[data-preview-evidence]"), (node) => node.dataset.evidenceId),
+	);
+	const references = await Promise.allSettled(Array.from(ids, (id) => api.getEvidence(sessionId, id)));
+	if (hypothesisDraft !== draft || !hypothesisDialog.open) return;
+	const citedIds = new Set(
+		references.flatMap((result) =>
+			result.status === "fulfilled" && result.value.caseEvidenceId ? [result.value.caseEvidenceId] : [],
+		),
+	);
+	const available = caseRecord.evidence.filter((evidence) => citedIds.has(evidence.id));
+	if (available.length) {
+		message.remove();
+		for (const evidence of available) {
+			const label = document.createElement("label");
+			const checkbox = document.createElement("input");
+			checkbox.type = "checkbox";
+			checkbox.name = "supportIds";
+			checkbox.value = evidence.id;
+			checkbox.checked = true;
+			label.append(checkbox, [evidence.title, evidence.location].filter(Boolean).join(" · "));
+			hypothesisSources.append(label);
+		}
+	} else {
+		message.textContent = "本次回答暂无可关联的案件证据。";
+	}
+	hypothesisSave.disabled = false;
+}
+
+hypothesisCancel.addEventListener("click", () => hypothesisDialog.close());
+hypothesisDialog.addEventListener("cancel", (event) => {
+	if (hypothesisCancel.disabled) event.preventDefault();
+});
+hypothesisDialog.addEventListener("close", () => {
+	hypothesisDraft = undefined;
+});
+hypothesisForm.addEventListener("submit", async (event) => {
+	event.preventDefault();
+	if (!hypothesisDraft || hypothesisSave.disabled) return;
+	const { caseId, sessionId, requestId } = hypothesisDraft;
+	const data = new FormData(hypothesisForm);
+	hypothesisError.textContent = "";
+	hypothesisSave.disabled = true;
+	hypothesisCancel.disabled = true;
+	try {
+		const saved = await api.saveCaseHypothesis(caseId, {
+			sessionId,
+			requestId,
+			title: data.get("title"),
+			category: data.get("category"),
+			rationale: data.get("rationale"),
+			check: data.get("check"),
+			supportIds: data.getAll("supportIds"),
+		});
+		hypothesisDialog.close();
+		if (!state.caseRecord.hypotheses.some((item) => item.id === saved.id)) state.caseRecord.hypotheses.push(saved);
+		setRunStatus("已保存为待验证假设");
+		caseContextLink.href = casePage(caseId);
+		const action = findRequestMessage(requestId, "ai-message")?.querySelector(".save-case-hypothesis");
+		action?.replaceWith(caseHypothesisLink(caseId));
+	} catch (error) {
+		hypothesisError.textContent = error.status === 409 ? error.message : "假设保存失败，请核对案件和来源后重试。";
+	} finally {
+		hypothesisSave.disabled = false;
+		hypothesisCancel.disabled = false;
+	}
+});
 
 function formatUsageCount(value) {
 	return Number.isFinite(value) && value >= 0 ? new Intl.NumberFormat("zh-CN").format(value) : "—";
@@ -453,6 +707,7 @@ function addMessage(text, className, options = {}) {
 	wrap.appendChild(bubble);
 	if (className === "ai-message") {
 		appendCitationWarning(bubble, options.citationValidation);
+		if (options.status === "succeeded") addCaseHypothesisAction(bubble, text, options.requestId);
 	}
 	chatBox.appendChild(wrap);
 	scrollToLatest();
@@ -464,6 +719,7 @@ function updateAssistant(message, text, { citationValidation, status } = {}) {
 	if (status) message.wrap.dataset.status = status;
 	setMessageStatus(message, status);
 	appendCitationWarning(message.bubble, citationValidation);
+	if (status === "succeeded") addCaseHypothesisAction(message.bubble, text, message.wrap.dataset.requestId);
 	scrollToLatest();
 }
 
@@ -698,9 +954,14 @@ async function sendMessage() {
 	)
 		return;
 	let sessionId = state.sessionId;
+	const previousDraftKey = draftKey();
+	if (state.caseId && !state.caseRecord) {
+		setRunStatus("案件无法打开。请返回工作台核对案件。", true);
+		return;
+	}
 	if (!sessionId) {
 		try {
-			await createSession();
+			await createSession(state.caseId);
 			sessionId = state.sessionId;
 			if (!sessionId) throw new Error("Session creation returned no session ID");
 		} catch (error) {
@@ -735,6 +996,8 @@ async function sendMessage() {
 		setRunStatus("正在请求模型…");
 	}
 	userInput.value = "";
+	storeComposerDraft(previousDraftKey, "");
+	storeComposerDraft();
 	resizeUserInput();
 	try {
 		const result = await api.sendMessage(sessionId, {
@@ -894,6 +1157,8 @@ function showEmptySession() {
 	detachActiveRequest();
 	closeEvidencePreview();
 	state.sessionId = null;
+	void loadCaseContext(null);
+	restoreComposerDraft();
 	safeStorageRemove(SELECTED_SESSION_KEY);
 	sessionTitle.textContent = NEW_SESSION_TITLE;
 	setRunStatus("");
@@ -903,7 +1168,7 @@ function showEmptySession() {
 	renderSessionList();
 }
 
-async function refreshSessions({ preserveSelection = false } = {}) {
+async function refreshSessions({ preserveSelection = false, requestedCaseId } = {}) {
 	const generation = ++state.sessionListGeneration;
 	const version = state.sessionListVersion;
 	state.loadingSession = true;
@@ -917,21 +1182,32 @@ async function refreshSessions({ preserveSelection = false } = {}) {
 		if (current) sessionTitle.textContent = sessionDisplayTitle(current);
 		if (preserveSelection) return true;
 		const stored = safeStorageGet(SELECTED_SESSION_KEY);
-		const selected = state.sessions.find((session) => session.sessionId === stored) || state.sessions[0];
+		const candidates = requestedCaseId
+			? state.sessions.filter((session) => session.caseId === requestedCaseId)
+			: state.sessions;
+		const selected = candidates.find((session) => session.sessionId === stored) || candidates[0];
 		if (selected) await selectSession(selected.sessionId);
-		else showEmptySession();
+		else {
+			showEmptySession();
+			await loadCaseContext(requestedCaseId);
+			restoreComposerDraft();
+			if (requestedCaseId) {
+				workspace.hideWelcome();
+				addWelcome();
+			}
+		}
 		return true;
 	} catch (error) {
 		if (generation !== state.sessionListGeneration) return false;
-		setConnection(false, error.message || "无法加载会话列表");
-		setRunStatus("服务不可达，请确认后端已启动", true);
+		setConnection(false, sessionLoadError(error));
+		setRunStatus(sessionLoadError(error), true);
 		return false;
 	} finally {
 		if (generation === state.sessionListGeneration && !state.creatingSession) state.loadingSession = false;
 	}
 }
 
-async function createSession() {
+async function createSession(caseId) {
 	if (state.creatingSession) return;
 	state.creatingSession = true;
 	state.loadingSession = true;
@@ -940,9 +1216,12 @@ async function createSession() {
 		// 新建会话只切换视图，其他会话仍在后台生成。
 		detachActiveRequest();
 		closeEvidencePreview();
-		const created = await api.createSession();
+		const created = await api.createSession(caseId);
 		if (!created.sessionId) throw new Error("服务未返回会话 ID");
 		state.sessionId = created.sessionId;
+		if (!caseId || state.caseId !== caseId) await loadCaseContext(caseId);
+		restoreComposerDraft();
+		if (!caseId) clearLaunchCaseUrl();
 		safeStorageSet(SELECTED_SESSION_KEY, state.sessionId);
 		sessionTitle.textContent = sessionDisplayTitle(created);
 		setRunStatus("");
@@ -964,6 +1243,7 @@ async function selectSession(sessionId) {
 	detachActiveRequest();
 	closeEvidencePreview();
 	state.sessionId = sessionId;
+	restoreComposerDraft();
 	safeStorageSet(SELECTED_SESSION_KEY, sessionId);
 	state.loadingSession = true;
 	const sessionListVersion = state.sessionListVersion;
@@ -978,6 +1258,9 @@ async function selectSession(sessionId) {
 			api.getMessages(sessionId, { limit: 100 }),
 		]);
 		if (!isCurrentView()) return;
+		await loadCaseContext(session.caseId, generation);
+		if (!isCurrentView()) return;
+		if (launchCaseId !== session.caseId) clearLaunchCaseUrl();
 		const latestSession = state.sessions.find((item) => item.sessionId === sessionId);
 		sessionTitle.textContent =
 			state.sessionListVersion !== sessionListVersion && latestSession
@@ -1014,8 +1297,8 @@ async function selectSession(sessionId) {
 		renderSessionList();
 	} catch (error) {
 		if (!isCurrentView()) return;
-		setConnection(false, error.message || "无法恢复会话");
-		setRunStatus(error.message || "无法恢复会话", true);
+		setConnection(false, sessionLoadError(error));
+		setRunStatus(sessionLoadError(error), true);
 		clearChat();
 		addMessage("无法恢复此会话，请刷新列表后重试。", "ai-message");
 	} finally {
@@ -1119,6 +1402,7 @@ async function deleteSession(sessionId) {
 	setRunStatus("正在删除会话…");
 	try {
 		await api.deleteSession(sessionId);
+		storeComposerDraft(`pcb.chatDraft.${sessionId}`, "");
 		state.sessionListVersion += 1;
 		state.sessions = state.sessions.filter((session) => session.sessionId !== sessionId);
 		const shouldNavigate = state.sessionId === sessionId;
@@ -1158,10 +1442,49 @@ newSessionBtn.addEventListener("click", () => {
 	});
 });
 refreshSessionsBtn.addEventListener("click", () => {
-	void refreshSessions({ preserveSelection: false });
+	void refreshSessions({ requestedCaseId: new URLSearchParams(location.search).get("caseId") });
 });
 sendBtn.addEventListener("click", () => void sendMessage());
 stopBtn.addEventListener("click", () => void stopMessage());
+
+if (processSelector && processMenu) {
+	processSelector.addEventListener("click", () => {
+		if (processMenu.hidden) openProcessMenu();
+		else closeProcessMenu(true);
+	});
+	processMenu.addEventListener("click", (event) => {
+		const option = event.target instanceof Element ? event.target.closest("[data-process]") : null;
+		if (option) insertProcessName(option.dataset.process);
+	});
+	// 菜单内支持方向键移动，Tab 离开时关闭，和侧栏会话菜单行为一致。
+	processMenu.addEventListener("keydown", (event) => {
+		const options = Array.from(processMenu.querySelectorAll("button"));
+		if (event.key === "Tab") {
+			closeProcessMenu();
+			return;
+		}
+		if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+		event.preventDefault();
+		const index = options.indexOf(document.activeElement);
+		const next =
+			event.key === "Home"
+				? 0
+				: event.key === "End"
+					? options.length - 1
+					: (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+		options[next].focus();
+	});
+	document.addEventListener("pointerdown", (event) => {
+		if (processMenu.hidden) return;
+		// 菜单已移出工具按钮容器，点击菜单项本身不能触发关闭。
+		if (processMenu.contains(event.target)) return;
+		if (processSelector.closest(".composer-tool-wrap")?.contains(event.target)) return;
+		closeProcessMenu();
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && !processMenu.hidden) closeProcessMenu(true);
+	});
+}
 
 usageDetails.addEventListener("pointerenter", (event) => {
 	if (event.pointerType !== "mouse") return;
@@ -1213,7 +1536,15 @@ userInput.addEventListener("keydown", (event) => {
 });
 
 userInput.addEventListener("input", () => {
+	storeComposerDraft();
 	resizeUserInput();
+});
+
+window.addEventListener("pageshow", (event) => {
+	if (!event.persisted) return;
+	// 浏览器后退可能从缓存恢复旧页面，此时会话状态仍由服务端对账。
+	if (state.sessionId) void selectSession(state.sessionId);
+	else restoreComposerDraft();
 });
 
 resizeUserInput();
@@ -1238,4 +1569,4 @@ window.PcbClientController = Object.freeze({
 
 addWelcome();
 updateFollowState();
-void refreshSessions();
+void refreshSessions({ requestedCaseId: launchCaseId });

@@ -291,8 +291,8 @@ function appendCitationText(parent, text) {
 		button.dataset.evidenceId = match[1];
 		button.dataset.previewEvidence = "true";
 		const number = ++citationIndex;
-		button.title = `引用材料 ${number}：${match[1]}`;
-		button.setAttribute("aria-label", `预览引用材料 ${number}（${match[1]}）`);
+		button.title = `引用材料 ${number}`;
+		button.setAttribute("aria-label", `预览引用材料 ${number}`);
 		button.textContent = String(number);
 		parent.appendChild(button);
 		cursor = index + match[0].length;

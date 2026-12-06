@@ -220,8 +220,24 @@
 			return `?${new URLSearchParams(entries.map(([key, value]) => [key, String(value)])).toString()}`;
 		}
 
-		async createSession() {
-			const response = await this.requestJson("/api/sessions", { method: "POST" });
+		async createSession(caseId) {
+			const response = await this.requestJson("/api/sessions", {
+				method: "POST",
+				...(caseId ? { body: { caseId } } : {}),
+			});
+			return asObject(response.data);
+		}
+
+		async getCase(caseId) {
+			const response = await this.requestJson(`/api/cases/${pathPart(caseId)}`);
+			return asObject(response.data);
+		}
+
+		async saveCaseHypothesis(caseId, values) {
+			const response = await this.requestJson(`/api/cases/${pathPart(caseId)}/hypotheses`, {
+				method: "POST",
+				body: values,
+			});
 			return asObject(response.data);
 		}
 

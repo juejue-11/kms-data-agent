@@ -1,7 +1,29 @@
 (() => {
 	const ASR_URL = "ws://10.108.13.254:8000/api/v1/asr/stream";
-	// 填写能调用当前语音模型的真实 Key。
-	const API_KEY = "在这里填写你的语音模型Key";
+
+	// 语音服务鉴权 Key 由服务端环境变量 VOICE_API_KEY 下发，前端源码不保存密钥。
+	let apiKeyPromise = null;
+	let starting = false;
+
+	function loadApiKey() {
+		if (!apiKeyPromise) {
+			apiKeyPromise = fetch("/api/voice-config", { cache: "no-store" })
+				.then((response) => {
+					if (!response.ok) throw new Error(`HTTP ${response.status}`);
+					return response.json();
+				})
+				.then((config) => {
+					if (typeof config.apiKey !== "string" || !config.apiKey.trim()) throw new Error("未配置");
+					return config.apiKey.trim();
+				})
+				.catch(() => {
+					// 请求失败时不缓存结果，管理员补配 Key 后再次点击即可重试。
+					apiKeyPromise = null;
+					return "";
+				});
+		}
+		return apiKeyPromise;
+	}
 
 	// 不需要热词时写成 []。
 	const HOTWORDS = [];
@@ -165,7 +187,7 @@
 		current.processor.connect(context.destination);
 	}
 
-	async function startRecording() {
+	async function startRecording(apiKey) {
 		const state = window.PcbClientController?.state;
 
 		if (
@@ -241,7 +263,7 @@
 				ws.send(
 					JSON.stringify({
 						action: "start",
-						api_key: API_KEY,
+						api_key: apiKey,
 						hotwords: HOTWORDS,
 					}),
 				);
@@ -326,12 +348,21 @@
 			return;
 		}
 
-		if (!API_KEY.trim() || API_KEY === "在这里填写你的语音模型Key") {
-			showStatus("请先在 voice.js 顶部填写有效的 API_KEY。", true);
-			return;
-		}
+		// 读取配置期间忽略重复点击，避免并发启动多个录音会话。
+		if (starting) return;
 
-		void startRecording();
+		starting = true;
+		void loadApiKey()
+			.then((apiKey) => {
+				if (!apiKey) {
+					showStatus("语音服务未配置，请联系管理员设置 VOICE_API_KEY。", true);
+					return;
+				}
+				return startRecording(apiKey);
+			})
+			.finally(() => {
+				starting = false;
+			});
 	});
 	// 录音和等待最终结果期间，阻止发送及切换会话。
 	document.addEventListener(

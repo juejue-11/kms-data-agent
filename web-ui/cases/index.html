@@ -7,17 +7,20 @@
 	<title>客诉案件 | 满坤质量工作台</title>
 	<link rel="stylesheet" href="/cases/cases.css">
 	<link rel="stylesheet" href="/cases/panels.css">
+	<link rel="stylesheet" href="/css/module-nav.css">
 </head>
 <body class="cases-app">
+	<header class="pcb-module-bar">
+		<div class="pcb-module-brand"><span class="pcb-module-mark" aria-hidden="true">MK</span>满坤质量中枢</div>
+		<nav class="pcb-module-nav" aria-label="产品导航">
+			<a href="/" data-pcb-module="chat">质量助手</a>
+			<a href="/cases" data-pcb-module="cases" aria-current="page">客诉工作台</a>
+		</nav>
+	</header>
 	<div class="case-shell">
 		<aside class="case-sidebar" aria-label="主导航">
-			<a class="case-brand" href="/" aria-label="返回质量助手首页">
-				<span class="case-brand-mark" aria-hidden="true">MK</span>
-				<strong>质量中枢</strong>
-			</a>
 			<nav class="case-nav" aria-label="工作空间">
-				<span class="case-nav-caption">工作空间</span>
-				<a class="case-nav-item" data-view="dashboard" data-icon="activity" href="/cases"><span class="nav-icon" aria-hidden="true"></span>案件工作台</a>
+				<a class="case-nav-item" data-view="dashboard" data-icon="activity" href="/cases"><span class="nav-icon" aria-hidden="true"></span>全部案件</a>
 				<a class="case-nav-item" data-view="evidence" data-icon="fileCheck" href="/cases?view=evidence"><span class="nav-icon" aria-hidden="true"></span>资料与证据</a>
 				<a class="case-nav-item" data-view="analysis" data-icon="target" href="/cases?view=analysis"><span class="nav-icon" aria-hidden="true"></span>根因分析</a>
 				<a class="case-nav-item" data-view="query" data-icon="search" href="/cases?view=query"><span class="nav-icon" aria-hidden="true"></span>数据查询</a>
@@ -25,16 +28,14 @@
 				<a class="case-nav-item" data-view="reports" data-icon="file" href="/cases?view=reports"><span class="nav-icon" aria-hidden="true"></span>报告中心</a>
 				<a class="case-nav-item" data-view="knowledge" data-icon="checkCircle" href="/cases?view=knowledge"><span class="nav-icon" aria-hidden="true"></span>知识审核</a>
 			</nav>
-			<div class="case-sidebar-footer">
-				<a class="case-mode-link" href="/" aria-label="切换到对话模式"><span aria-hidden="true">◉</span>切换到对话模式</a>
-			</div>
 		</aside>
 		<main class="case-main">
-			<header class="case-topbar"><div class="case-breadcrumb"><a href="/">质量管理</a><span aria-hidden="true">/</span><a href="/cases" title="返回全部案件">案件工作台</a><span aria-hidden="true">/</span><strong id="case-breadcrumb-current">全部案件</strong></div><div class="case-top-actions"><a href="/" class="case-chat-link">打开质量助手</a></div></header>
+			<header class="case-topbar"><nav class="case-breadcrumb" aria-label="当前位置"><a id="case-breadcrumb-root" href="/cases">全部案件</a><span id="case-breadcrumb-sep" aria-hidden="true">/</span><strong id="case-breadcrumb-current" aria-current="page">全部案件</strong></nav></header>
 			<div id="case-app" aria-live="polite"><div class="case-loading" role="status">正在载入案件…</div></div>
 			<div id="case-toast" class="case-toast" role="status" aria-live="polite" hidden></div>
 		</main>
 	</div>
+	<script src="/js/module-nav.js"></script>
 	<script type="module" src="/cases/js/app.js"></script>
 </body>
 </html>

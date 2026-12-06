@@ -59,8 +59,8 @@
 			if (restoreFocus) toggle.focus();
 		}
 
-		showWelcome() {
-			const welcome = document.getElementById("welcome-template").content.firstElementChild.cloneNode(true);
+		showWelcome(templateId = "welcome-template") {
+			const welcome = document.getElementById(templateId).content.firstElementChild.cloneNode(true);
 			for (const button of welcome.querySelectorAll("[data-question]")) {
 				button.addEventListener("click", () => this.handlers.onExample(button.dataset.question));
 			}

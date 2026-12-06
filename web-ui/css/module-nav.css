@@ -1,0 +1,126 @@
+/* 产品级顶部导航：深海蓝底 + 琥珀金选中指示，聊天与案件工作台共用。 */
+:root {
+	--pcb-module-height: 58px;
+	--pcb-workspace-height: calc(100dvh - var(--pcb-module-height));
+	--pcb-nav-bg: #0b1526;
+	--pcb-nav-accent: #fbbf24;
+}
+
+.pcb-module-bar {
+	position: sticky;
+	top: 0;
+	z-index: 40;
+	display: flex;
+	align-items: stretch;
+	gap: clamp(14px, 3vw, 40px);
+	height: var(--pcb-module-height);
+	padding: 0 clamp(16px, 2.4vw, 32px);
+	border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+	background: linear-gradient(180deg, #0d1a2e 0%, #0b1526 100%);
+	box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.03), 0 8px 24px rgba(6, 14, 28, 0.18);
+	color: #fff;
+}
+
+.pcb-module-brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	color: #f8fafc;
+	font-size: 14.5px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+}
+
+/* MK 标识：圆角渐变琥珀块，靠内侧高光和柔光与深色导航分离。 */
+.pcb-module-mark {
+	display: grid;
+	place-items: center;
+	width: 30px;
+	height: 30px;
+	border-radius: 9px;
+	background: linear-gradient(145deg, #fbbf24 0%, #f59e0b 72%);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 10px rgba(245, 158, 11, 0.32);
+	color: #0b1526;
+	font-size: 11.5px;
+	font-weight: 800;
+	letter-spacing: 0.02em;
+}
+
+.pcb-module-nav {
+	display: flex;
+	align-items: stretch;
+	gap: 6px;
+}
+
+/* 页签统一为文字式导航，只有选中态出现底部发光指示条。 */
+.pcb-module-nav a {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	padding: 0 clamp(10px, 1.6vw, 18px);
+	color: #94a3b8;
+	font-size: 13px;
+	font-weight: 600;
+	text-decoration: none;
+	white-space: nowrap;
+	transition: color 160ms ease, background 160ms ease;
+}
+
+.pcb-module-nav a::after {
+	position: absolute;
+	right: 10px;
+	bottom: 0;
+	left: 10px;
+	height: 3px;
+	border-radius: 3px 3px 0 0;
+	background: linear-gradient(90deg, rgba(251, 191, 36, 0), #fbbf24 42%, #fde68a 50%, #fbbf24 58%, rgba(251, 191, 36, 0));
+	box-shadow: 0 0 14px rgba(251, 191, 36, 0.7), 0 0 26px rgba(245, 158, 11, 0.34);
+	content: "";
+	opacity: 0;
+	transform: scaleX(0.4);
+	transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.pcb-module-nav a:hover {
+	color: #e2e8f0;
+	background: rgba(255, 255, 255, 0.045);
+}
+
+.pcb-module-nav a[aria-current="page"] {
+	color: #ffffff;
+	background: transparent;
+}
+
+.pcb-module-nav a[aria-current="page"]::after {
+	opacity: 1;
+	transform: scaleX(1);
+}
+
+.pcb-module-nav a:focus-visible {
+	outline: 2px solid var(--pcb-nav-accent);
+	outline-offset: -4px;
+}
+
+@media (max-width: 380px) {
+	.pcb-module-bar {
+		gap: 9px;
+		padding-inline: 10px;
+	}
+
+	.pcb-module-brand {
+		gap: 6px;
+		font-size: 12.5px;
+	}
+
+	.pcb-module-mark {
+		width: 26px;
+		height: 26px;
+		border-radius: 8px;
+		font-size: 10.5px;
+	}
+
+	.pcb-module-nav a {
+		padding-inline: 8px;
+	}
+}

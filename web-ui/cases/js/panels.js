@@ -167,6 +167,7 @@ function stageStepper(current, closure = {}) {
 function caseHeader(record, activeTab, state) {
 	const busy = Boolean(state?.busy);
 	const reportAction = activeTab === "reports" ? "" : button("生成报告", "open-report-form", { icon: "file" });
+	const chatParams = new URLSearchParams({ caseId: record.id, caseView: activeTab });
 	// 证据链隐藏右栏后，把不良数量、不良率和实测状态并入案件副信息。
 	const total = Number(record.quantityTotal);
 	const quantity = Number(record.quantity);
@@ -176,7 +177,7 @@ function caseHeader(record, activeTab, state) {
 		? `<span class="meta-dot">·</span>不良 ${quantity}/${total}${rate ? ` (${e(rate)})` : ""}`
 		: "";
 	const measuredPart = `<span class="meta-dot">·</span>实测：${text(record.measured, "待补充")}`;
-	return `<header class="case-detail-head"><div class="case-title-row"><div class="case-title-block"><div class="case-title-line"><h1 class="case-title">${text(record.title || "未命名案件")}</h1><span class="severity-tag ${e(record.severity || "major")}">${e(SEVERITY_LABELS[record.severity] || "未分级")}</span></div><p class="case-meta-line">案件 ${text(record.number || record.id)}<span class="meta-dot">·</span>客户：${text(record.customer, "未填写")}<span class="meta-dot">·</span>料号：${text(record.part, "未填写")}${quantityPart}${measuredPart}</p></div><div class="case-controls">${reportAction}${button("编辑案件", "open-case-form", { icon: "file", primary: true, disabled: busy })}</div></div><div class="case-nav-row">${tabNav(activeTab)}${stageStepper(record.stage || "D1", record.closure || {})}</div></header>`;
+	return `<header class="case-detail-head"><div class="case-title-row"><div class="case-title-block"><div class="case-title-line"><h1 class="case-title">${text(record.title || "未命名案件")}</h1><span class="severity-tag ${e(record.severity || "major")}">${e(SEVERITY_LABELS[record.severity] || "未分级")}</span></div><p class="case-meta-line">${record.number ? `案件 ${text(record.number)}<span class="meta-dot">·</span>` : ""}客户：${text(record.customer, "未填写")}<span class="meta-dot">·</span>料号：${text(record.part, "未填写")}${quantityPart}${measuredPart}</p></div><div class="case-controls"><a class="btn btn-quiet" href="/?${e(chatParams)}">就此案件提问</a>${reportAction}${button("编辑案件", "open-case-form", { icon: "file", primary: true, disabled: busy })}</div></div><div class="case-nav-row">${tabNav(activeTab)}${stageStepper(record.stage || "D1", record.closure || {})}</div></header>`;
 }
 
 // 根据真实缺失字段生成当前卡点；有缺口时给出直接操作入口。
@@ -534,7 +535,8 @@ function reportPill(label, tone) {
 }
 
 // 目录状态取自当前案件字段，只用于导航提示，不改写任何业务状态。
-function reportTocItems(record) {
+// 目录状态同时供案件报告页与全局报告中心使用。
+export function reportTocItems(record) {
 	const notes = record.stageNotes || {};
 	const closure = record.closure || {};
 	const actions = Array.isArray(record.actions) ? record.actions : [];
@@ -575,12 +577,19 @@ function reportTocItems(record) {
 // 保存版本使用生成时的快照；实时草稿直接读取当前案件字段。
 function reportModel(record, report) {
 	const snapshot = report?.caseSnapshot || {};
+	const caseValue = (key) => (report ? snapshot[key] : record[key]);
 	const notes = record.stageNotes || {};
 	const actions = Array.isArray(record.actions) ? record.actions : [];
-	const closure = snapshot.closure || record.closure || {};
-	const quantity = Number(record.quantity);
-	const total = Number(record.quantityTotal);
-	const rate = record.defectRate || (total > 0 ? `${((quantity / total) * 100).toFixed(1)}%` : "");
+	const closure = caseValue("closure") || {};
+	// 早期版本只在 D2 正文中保存不良数量，按原记录显示。
+	const recordedQuantity = report?.sections
+		?.find((section) => /^D2\b/.test(section.title))
+		?.text?.match(/^不良数量[：:]\s*(\d+)(?:\s*\/\s*(\d+))?\s*$/m);
+	const quantity = caseValue("quantity") ?? (recordedQuantity ? Number(recordedQuantity[1]) : undefined);
+	const total = caseValue("quantityTotal") ?? (recordedQuantity?.[2] ? Number(recordedQuantity[2]) : undefined);
+	const rate =
+		caseValue("defectRate") ||
+		(!report && total > 0 && Number.isFinite(quantity) ? `${((quantity / total) * 100).toFixed(1)}%` : "");
 	const sectionTexts = report
 		? (report.sections || []).map((section) => section.text || "")
 		: [
@@ -597,10 +606,12 @@ function reportModel(record, report) {
 		isDraft: !report,
 		report,
 		title: report?.title || `${record.title || "客诉"} · 8D 质量改善报告`,
-		number: snapshot.number || record.number || record.id,
-		customer: snapshot.customer || record.customer,
-		part: snapshot.part || record.part,
-		customerPart: snapshot.customerPart || record.customerPart,
+		caseTitle: caseValue("title"),
+		number: caseValue("number"),
+		customer: caseValue("customer"),
+		part: caseValue("part"),
+		customerPart: caseValue("customerPart"),
+		severity: caseValue("severity"),
 		quantity,
 		total,
 		rate,
@@ -644,7 +655,7 @@ function reportToc(record) {
 		.join("")}</div></section>`;
 }
 
-function reportChecks(record) {
+export function reportChecks(record) {
 	const closure = record.closure || {};
 	const pending = (record.hypotheses || []).filter(
 		(item) => item.status === "pending" || item.status === "supported",
@@ -660,10 +671,11 @@ function reportChecks(record) {
 function reportChecksCard(record, state) {
 	const checks = reportChecks(record);
 	const hidden = Boolean(state?.hideInternal);
-	return `<section class="report-side-card report-check-card"><div class="report-card-head"><h2>${icon("alert", 14)}客户输出前检查</h2>${checks.length ? reportPill(`${checks.length} 项待处理`, "amber") : reportPill("可输出", "green")}</div>${checks.length ? `<ul class="report-check-list">${checks.map((item) => `<li>${text(item)}</li>`).join("")}</ul>` : `<p class="report-check-empty">当前没有阻塞项。</p>`}<div class="report-switch-row"><span>隐藏内部核对标签</span><button type="button" class="report-switch ${hidden ? "is-on" : ""}" role="switch" aria-checked="${hidden}" data-action="toggle-report-tags" aria-label="隐藏内部核对标签"><span></span></button></div><p class="report-switch-hint">导出文件仅包含 D1–D8 正文与引用证据。</p></section>`;
+	return `<section class="report-side-card report-check-card"><div class="report-card-head"><h2>${icon("alert", 14)}客户输出前检查</h2>${checks.length ? reportPill(`${checks.length} 项待处理`, "amber") : reportPill("可输出", "green")}</div>${checks.length ? `<ul class="report-check-list">${checks.map((item) => `<li>${text(item)}</li>`).join("")}</ul>` : `<p class="report-check-empty">当前没有阻塞项。</p>`}<div class="report-switch-row"><span>隐藏内部核对标签</span><button type="button" class="report-switch ${hidden ? "is-on" : ""}" role="switch" aria-checked="${hidden}" data-action="toggle-report-tags" aria-label="隐藏内部核对标签"><span></span></button></div></section>`;
 }
 
-function reportPaper(record, report, state) {
+// A4 报告纸由案件报告页与全局报告中心共用，保持同一套结构化版式。
+export function reportPaper(record, report, state) {
 	const model = reportModel(record, report);
 	const notes = record.stageNotes || {};
 	const actions = Array.isArray(record.actions) ? record.actions : [];
@@ -699,7 +711,9 @@ function reportPaper(record, report, state) {
 	const quantityLabel =
 		Number.isFinite(model.quantity) && Number.isFinite(model.total) && model.total > 0
 			? `${model.quantity}/${model.total}`
-			: "—";
+			: Number.isFinite(model.quantity)
+				? `${model.quantity} pcs`
+				: "未记录";
 	const paragraphs = (value) =>
 		String(value || "")
 			.split(/\n+/)
@@ -713,7 +727,9 @@ function reportPaper(record, report, state) {
 				closure.prevention ? "" : "D7 产品开发规范、FMEA、测试规范、CP、SOP 均未修订。",
 				exposure ? "曝光能量仅以曝光格数记录，未提供 mJ 闭环值。" : "",
 			].filter(Boolean)
-		: [];
+		: Array.isArray(report.internalNotes)
+			? report.internalNotes
+			: [];
 	const d1Body = isDraft
 		? `<p class="paper-lead">组长 ${text(lead)}${memberCount ? ` · ${memberCount} 名核心成员` : ""}</p>${paragraphHtml(paragraphs(team))}`
 		: paragraphHtml(paragraphs(model.sectionTexts[0]));
@@ -753,11 +769,13 @@ function reportPaper(record, report, state) {
 			? "已结案。"
 			: "未结案，待 D6 / D7 完成后签发。"
 		: model.sectionTexts[7];
-	const severityLabel = SEVERITY_LABELS[record.severity] || "未分级";
-	return `<article class="report-paper${state?.hideInternal ? " hide-internal" : ""}" data-report-paper><header class="report-paper-head"><div class="paper-brand"><span class="paper-brand-mark">MK</span><div><strong>满坤品质工程</strong><small>MANKUN QUALITY ENGINEERING</small></div></div><div class="paper-head-meta">${isDraft ? reportPill("实时草稿", "amber") : reportPill("已保存", "green")}<span>${isDraft ? `数据更新 ${date(record.updatedAt, true)}` : `版本 ${date(report.createdAt, true)}`}</span></div></header><div class="paper-title"><h2>${text(model.title)}</h2><p>报告编号：${text(model.number)} · ${isDraft ? "基于当前案件数据实时生成" : `生成于 ${date(report.createdAt, true)}`}</p></div><div class="paper-facts"><div class="paper-fact"><span>客户</span><strong>${text(model.customer, "未填写")}</strong></div><div class="paper-fact"><span>MK 料号</span><strong class="paper-code">${text(model.part, "未填写")}</strong></div><div class="paper-fact"><span>机型</span><strong>${text(model.customerPart, "未填写")}</strong></div><div class="paper-fact is-critical"><span>不良</span><strong>${text(quantityLabel)} <em>${model.rate ? `(${text(model.rate)})` : ""}</em></strong><small>${e(severityLabel)}</small></div></div><div class="paper-grid-2"><section class="paper-block" id="report-sec-d1"><div class="paper-block-head"><span class="paper-step">D1</span><h3>组建团队</h3>${reportPill(isDraft ? "已记录" : "已填写", "green")}</div>${d1Body}</section><section class="paper-block" id="report-sec-d2"><div class="paper-block-head"><span class="paper-step">D2</span><h3>问题描述</h3>${reportPill(isDraft ? "已确认" : "已填写", "green")}</div>${d2Body}</section></div><div class="paper-grid-2"><section class="paper-block" id="report-sec-d3"><div class="paper-block-head"><span class="paper-step">D3</span><h3>围堵措施</h3>${isDraft ? reportPill("已确认事实", "green") : reportPill("保存版本", "gray")}</div>${d3Body}</section><section class="paper-block" id="report-sec-d4"><div class="paper-block-head"><span class="paper-step">D4</span><h3>根本原因</h3>${isDraft ? reportPill("已确认事实", "green") : reportPill("保存版本", "gray")}${isDraft && exposure ? reportPill("待核查", "amber") : ""}</div>${d4Body}</section></div><section class="paper-block paper-flow" id="report-sec-d5"><div class="paper-flow-row"><div class="paper-flow-head"><span class="paper-step">D5</span><h3>纠正措施</h3><span class="paper-flow-meta">${isDraft ? `${actions.filter((item) => item.status === "done").length}/${actions.length} 项完成` : "保存版本"}</span></div>${d5Body}</div><div class="paper-flow-row" id="report-sec-d6"><div class="paper-flow-head"><span class="paper-step">D6</span><h3>效果验证</h3><span class="paper-flow-meta">${closure.validation ? reportPill("已验证", "green") : reportPill("持续跟进中", "amber")}</span></div>${d6Body}</div></section><div class="paper-grid-2"><section class="paper-block" id="report-sec-d7"><div class="paper-block-head"><span class="paper-step">D7</span><h3>预防再发</h3>${closure.prevention ? reportPill("已修订", "green") : reportPill("未修订", "amber")}</div>${paragraphHtml(paragraphs(d7Text))}</section><section class="paper-block" id="report-sec-d8"><div class="paper-block-head"><span class="paper-step">D8</span><h3>结案</h3>${closure.status === "closed" ? reportPill("已结案", "green") : reportPill("未结案", "gray")}</div>${paragraphHtml(paragraphs(d8Text))}</section></div><footer class="paper-foot"><span>引用证据 <strong>${model.sources.length}</strong> 条</span><span class="paper-foot-list">${model.sources
-		.slice(0, 2)
-		.map((item) => text(item.title))
-		.join(" · ")}${model.sources.length > 2 ? " 等" : ""}</span></footer>${
+	const severityLabel = SEVERITY_LABELS[model.severity] || "未分级";
+	return `<article class="report-paper${state?.hideInternal ? " hide-internal" : ""}" data-report-paper><header class="report-paper-head"><div class="paper-brand"><span class="paper-brand-mark">MK</span><div><strong>满坤品质工程</strong><small>MANKUN QUALITY ENGINEERING</small></div></div><div class="paper-head-meta">${isDraft ? reportPill("实时草稿", "amber") : reportPill("已保存", "green")}<span>${isDraft ? `数据更新 ${date(record.updatedAt, true)}` : `版本 ${date(report.createdAt, true)}`}</span></div></header><div class="paper-title"><h2>${text(model.title)}</h2><p>报告编号：${text(model.number)} <span class="paper-subline-sep">|</span> ${text(model.customer, "未填写")} · ${text(model.caseTitle)} <span class="paper-subline-sep">|</span> ${isDraft ? `数据更新 ${date(record.updatedAt, true)}` : `生成于 ${date(report.createdAt, true)}`}</p></div><div class="paper-facts"><div class="paper-fact"><span>客户</span><strong>${text(model.customer, "未填写")}</strong></div><div class="paper-fact"><span>MK 料号</span><strong class="paper-code">${text(model.part, "未填写")}</strong></div><div class="paper-fact"><span>机型</span><strong>${text(model.customerPart, "未填写")}</strong></div><div class="paper-fact is-critical"><span>不良</span><strong>${text(quantityLabel)} <em>${model.rate ? `(${text(model.rate)})` : ""}</em></strong><small>${e(severityLabel)}</small></div></div><div class="paper-grid-2"><section class="paper-block" id="report-sec-d1"><div class="paper-block-head"><span class="paper-step">D1</span><h3>组建团队</h3>${reportPill(isDraft ? "已记录" : "已填写", "green")}</div>${d1Body}</section><section class="paper-block" id="report-sec-d2"><div class="paper-block-head"><span class="paper-step">D2</span><h3>问题描述</h3>${reportPill(isDraft ? "已确认" : "已填写", "green")}</div>${d2Body}</section></div><div class="paper-grid-2"><section class="paper-block" id="report-sec-d3"><div class="paper-block-head"><span class="paper-step">D3</span><h3>围堵措施</h3>${isDraft ? reportPill("已确认事实", "green") : reportPill("保存版本", "gray")}</div>${d3Body}</section><section class="paper-block" id="report-sec-d4"><div class="paper-block-head"><span class="paper-step">D4</span><h3>根本原因</h3>${isDraft ? reportPill("已确认事实", "green") : reportPill("保存版本", "gray")}${isDraft && exposure ? `<span class="paper-internal-tag">${reportPill("待核查", "amber")}</span>` : ""}</div>${d4Body}</section></div><section class="paper-block paper-flow" id="report-sec-d5"><div class="paper-flow-row"><div class="paper-flow-head"><span class="paper-step">D5</span><h3>纠正措施</h3><span class="paper-flow-meta">${isDraft ? `${actions.filter((item) => item.status === "done").length}/${actions.length} 项完成` : "保存版本"}</span></div>${d5Body}</div><div class="paper-flow-row" id="report-sec-d6"><div class="paper-flow-head"><span class="paper-step">D6</span><h3>效果验证</h3><span class="paper-flow-meta">${closure.validation ? reportPill("已验证", "green") : reportPill("持续跟进中", "amber")}</span></div>${d6Body}</div></section><div class="paper-grid-2"><section class="paper-block" id="report-sec-d7"><div class="paper-block-head"><span class="paper-step">D7</span><h3>预防再发</h3>${closure.prevention ? reportPill("已修订", "green") : reportPill("未修订", "amber")}</div>${paragraphHtml(paragraphs(d7Text))}</section><section class="paper-block" id="report-sec-d8"><div class="paper-block-head"><span class="paper-step">D8</span><h3>结案</h3>${closure.status === "closed" ? reportPill("已结案", "green") : reportPill("未结案", "gray")}</div>${paragraphHtml(paragraphs(d8Text))}</section></div><footer class="paper-foot"><span>引用证据 <strong>${model.sources.length}</strong> 条</span><span class="paper-foot-list">${model.sources
+		.map(
+			(item) =>
+				`<span class="paper-source"><strong>${text(item.title)}</strong> · ${text(item.source)} · ${text(item.location, "位置未记录")}</span>`,
+		)
+		.join("")}</span></footer>${
 		internalNotes.length
 			? `<aside class="paper-internal"><strong>内部核对提示</strong><ul>${internalNotes.map((item) => `<li>${text(item)}</li>`).join("")}</ul></aside>`
 			: ""
@@ -884,6 +902,7 @@ function actionForm(action) {
 
 function reportForm(record) {
 	const hypotheses = (record.hypotheses || [])
+		.filter((item) => item.status === "confirmed")
 		.map(
 			(item) =>
 				`${item.category === "escape" ? "流出原因" : "发生原因"}：${item.title}（${HYPOTHESIS_STATUS_LABELS[item.status] || "待验证"}）${item.rationale ? `\n${item.rationale}` : ""}`,
@@ -936,7 +955,7 @@ function reportForm(record) {
 	];
 	return modalShell(
 		"生成报告",
-		formField("报告标题", "title", `${record.title || "客诉"} · 8D 报告`, { required: true }) +
+		formField("报告标题", "title", `${record.title || "客诉"} · 8D 质量改善报告`, { required: true }) +
 			sections
 				.map(([title, value], index) => formField(title, `section_${index}`, value, { type: "textarea", rows: 4 }))
 				.join("") +

@@ -1,8 +1,19 @@
-import { attachmentKind, e, icon, renderCaseForm, renderPanel } from "./panels.js";
+import {
+	attachmentKind,
+	e,
+	icon,
+	renderCaseForm,
+	renderPanel,
+	reportChecks,
+	reportPaper,
+	reportTocItems,
+} from "./panels.js";
 
 // 页面状态只缓存当前视图，案件本身始终从同一个所有者隔离的服务端接口读取。
 const root = document.getElementById("case-app");
 const breadcrumb = document.getElementById("case-breadcrumb-current");
+const breadcrumbRoot = document.getElementById("case-breadcrumb-root");
+const breadcrumbSep = document.getElementById("case-breadcrumb-sep");
 const toastNode = document.getElementById("case-toast");
 const viewTabs = {
 	dashboard: "overview",
@@ -19,6 +30,7 @@ const state = {
 	tab: "overview",
 	query: "",
 	severity: "",
+	queueFilter: "",
 	page: 1,
 	pageSize: 10,
 	busy: false,
@@ -52,9 +64,18 @@ const state = {
 	analysisCaseId: "",
 	analysisCasePickerOpen: false,
 	analysisCarouselOffset: 0,
+	queryCaseId: "",
+	queryCasePickerOpen: false,
+	queryCarouselOffset: 0,
+	queryAttachmentId: "",
+	queryKeyword: "",
+	queryFilter: "d4",
 	actionsCaseId: "",
 	actionsCasePickerOpen: false,
 	actionsCarouselOffset: 0,
+	reportsCasePickerOpen: false,
+	reportsCarouselOffset: 0,
+	globalReportForm: false,
 	knowledgeEdit: null,
 	form: "",
 	error: "",
@@ -81,20 +102,20 @@ function syncNavigation() {
 		if (iconNode) iconNode.innerHTML = icon(link.dataset.icon || "file", 18);
 		const params = new URLSearchParams();
 		if (view !== "dashboard") params.set("view", view);
-		// 工作台入口必须回到完整案件列表，不能携带当前案件 ID 继续停留在详情页。
-		if (state.current && view !== "dashboard" && viewTabs[view]) params.set("caseId", state.current.id);
 		link.href = `/cases${params.size ? `?${params}` : ""}`;
 	}
 }
 
-function setRoute(view, caseId = state.current?.id) {
+function setRoute(view, caseId = state.current?.id, evidenceId) {
 	state.view = view;
 	state.tab = viewTabs[view] || "overview";
 	state.queryOpen = view === "query";
 	const params = new URLSearchParams();
 	if (view !== "dashboard") params.set("view", view);
 	if (caseId && viewTabs[view]) params.set("caseId", caseId);
+	if (view === "evidence" && evidenceId) params.set("evidenceId", evidenceId);
 	history.pushState({}, "", `/cases${params.size ? `?${params}` : ""}`);
+	window.PcbModuleNavigation.syncLocation();
 }
 
 async function api(path, options = {}) {
@@ -104,7 +125,11 @@ async function api(path, options = {}) {
 		headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers },
 	});
 	const value = response.status === 204 ? null : await response.json().catch(() => null);
-	if (!response.ok) throw new Error(value?.error?.message || value?.error?.code || "请求失败");
+	if (!response.ok) {
+		if (value?.error?.code === "UNAUTHENTICATED")
+			throw new Error("访问身份验证失败，请使用原来的访问地址，或联系管理员恢复访问。");
+		throw new Error(value?.error?.message || "请求失败，请重试。");
+	}
 	return value;
 }
 
@@ -133,6 +158,94 @@ function stageName(stage) {
 	);
 }
 
+const severityRank = { critical: 0, major: 1, minor: 2 };
+
+function taskDueTime(value) {
+	const date = String(value || "");
+	// 只有日期的期限按当地当天结束计算，避免当天一早就显示逾期。
+	const timestamp = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date}T23:59:59.999` : date);
+	return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function taskMatches(task, filter) {
+	if (filter === "pending-evidence") return task.kind === "evidence";
+	if (filter === "verification") return task.kind === "verification" || task.status === "verify";
+	if (filter === "overdue") return task.overdue;
+	return true;
+}
+
+function caseTasks(item, now = Date.now()) {
+	const tasks = [];
+	for (const evidence of item.evidence || []) {
+		if (evidence.status !== "pending") continue;
+		tasks.push({
+			kind: "evidence",
+			title: `确认证据：${evidence.title || item.title}`,
+			owner: evidence.owner || "",
+			due: "",
+			status: "pending",
+			view: "evidence",
+		});
+	}
+	for (const hypothesis of item.hypotheses || []) {
+		if (!["pending", "supported"].includes(hypothesis.status)) continue;
+		tasks.push({
+			kind: "verification",
+			title: `验证分析：${hypothesis.title}`,
+			owner: hypothesis.owner || "",
+			due: "",
+			status: hypothesis.status,
+			view: "analysis",
+		});
+	}
+	for (const action of item.actions || []) {
+		if (action.status === "done") continue;
+		tasks.push({
+			kind: "action",
+			title: `跟进措施：${action.title}`,
+			owner: action.owner || "",
+			due: action.due || "",
+			status: action.status,
+			view: "actions",
+		});
+	}
+	// D6 没有单独措施时，仍以案件真实阶段提示效果验证，期限保持为空。
+	if (
+		item.stage === "D6" &&
+		item.closure?.validation !== true &&
+		!tasks.some((task) => task.kind === "action" && task.status === "verify")
+	) {
+		tasks.push({
+			kind: "verification",
+			title: "完成效果验证",
+			owner: "",
+			due: "",
+			status: "verify",
+			view: "actions",
+		});
+	}
+	return tasks.map((task) => {
+		const dueTime = taskDueTime(task.due);
+		return {
+			...task,
+			item,
+			dueTime,
+			overdue: dueTime !== null && dueTime < now,
+			severityOrder: severityRank[item.severity] ?? 9,
+		};
+	});
+}
+
+function compareTasks(first, second) {
+	if (first.overdue !== second.overdue) return first.overdue ? -1 : 1;
+	if (first.severityOrder !== second.severityOrder) return first.severityOrder - second.severityOrder;
+	if (first.dueTime === null && second.dueTime !== null) return 1;
+	if (first.dueTime !== null && second.dueTime === null) return -1;
+	if (first.dueTime !== null && second.dueTime !== null && first.dueTime !== second.dueTime)
+		return first.dueTime - second.dueTime;
+	return first.title.localeCompare(second.title, "zh-CN");
+}
+
 async function loadCases() {
 	state.cases = await api("/api/cases");
 	state.error = "";
@@ -141,44 +254,46 @@ async function loadCases() {
 
 function renderDashboard() {
 	breadcrumb.textContent = "全部案件";
-	// 摘要与待办均从当前案件字段计算，避免工作台展示演示数据。
-	const visible = state.cases
-		.filter((item) => {
-			const needle = state.query.trim().toLocaleLowerCase();
-			const matchesText =
-				!needle ||
-				[item.number, item.title, item.customer, item.part, item.owner].some((value) =>
-					String(value || "")
-						.toLocaleLowerCase()
-						.includes(needle),
-				);
-			return matchesText && (!state.severity || item.severity === state.severity);
-		})
-		.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-	const activeCases = state.cases.filter((item) => item.stage !== "D8");
-	const waitingEvidence = state.cases.flatMap((item) =>
-		(item.evidence || []).filter((evidence) => evidence.status === "pending").map((evidence) => ({ item, evidence })),
-	);
-	const waitingHypotheses = state.cases.flatMap((item) =>
-		(item.hypotheses || [])
-			.filter((hypothesis) => hypothesis.status === "pending" || hypothesis.status === "supported")
-			.map((hypothesis) => ({ item, hypothesis })),
-	);
-	const waitingActions = state.cases.flatMap((item) =>
-		(item.actions || []).filter((action) => action.status !== "done").map((action) => ({ item, action })),
-	);
-	const monthStart = new Date();
-	monthStart.setDate(1);
-	monthStart.setHours(0, 0, 0, 0);
-	const createdThisMonth = state.cases.filter((item) => Date.parse(item.createdAt) >= monthStart.getTime()).length;
-	// 前端分页只作用于当前筛选结果，页码越界时回落到最后一页。
-	const totalPages = Math.max(1, Math.ceil(visible.length / state.pageSize));
-	const page = Math.min(Math.max(1, state.page), totalPages);
-	const paged = visible.slice((page - 1) * state.pageSize, page * state.pageSize);
+	const now = Date.now();
 	const formatDate = (value, options) => {
 		const date = new Date(value || "");
 		return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", options);
 	};
+	const matchesText = (item) => {
+		const needle = state.query.trim().toLocaleLowerCase();
+		return (
+			!needle ||
+			[item.number, item.title, item.customer, item.part, item.owner].some((value) =>
+				String(value || "")
+					.toLocaleLowerCase()
+					.includes(needle),
+			)
+		);
+	};
+	const allTasks = state.cases.flatMap((item) => caseTasks(item, now)).sort(compareTasks);
+	const filteredTasks = allTasks.filter((task) => taskMatches(task, state.queueFilter));
+	const nextByCase = new Map();
+	const casePriority = new Map();
+	for (const task of filteredTasks) {
+		if (nextByCase.has(task.item.id)) continue;
+		casePriority.set(task.item.id, nextByCase.size);
+		nextByCase.set(task.item.id, task);
+	}
+	const visible = state.cases
+		.filter(
+			(item) =>
+				matchesText(item) &&
+				(!state.severity || item.severity === state.severity) &&
+				(!state.queueFilter || nextByCase.has(item.id)),
+		)
+		.sort((a, b) => {
+			const order = (casePriority.get(a.id) ?? Infinity) - (casePriority.get(b.id) ?? Infinity);
+			return order || String(b.updatedAt).localeCompare(String(a.updatedAt));
+		});
+	// 前端分页只作用于当前筛选结果，页码越界时回落到最后一页。
+	const totalPages = Math.max(1, Math.ceil(visible.length / state.pageSize));
+	const page = Math.min(Math.max(1, state.page), totalPages);
+	const paged = visible.slice((page - 1) * state.pageSize, page * state.pageSize);
 	// 只展示服务端记录的 Agent 活动，不把普通案件更新伪装成智能动作。
 	const agentActions = state.cases
 		.flatMap((item) =>
@@ -188,44 +303,41 @@ function renderDashboard() {
 		)
 		.sort((a, b) => String(b.activity.at).localeCompare(String(a.activity.at)))
 		.slice(0, 4);
-	// 待办优先级与时间全部取自案件真实字段，不生成演示条目。
-	const priorityLabel = { danger: "高", warning: "中", info: "低" };
-	const tasks = [
-		...waitingEvidence.slice(0, 3).map(({ item, evidence }) => ({
-			item,
-			title: `补充证据：${evidence.title || item.title}`,
-			tone: "danger",
-			view: "evidence",
-			when: formatDate(item.updatedAt, { month: "2-digit", day: "2-digit" }),
+	// 待办按逾期、严重度和真实期限排序，缺少期限时明确显示未设期限。
+	const visibleIds = new Set(visible.map((item) => item.id));
+	const tasks = filteredTasks
+		.filter((task) => visibleIds.has(task.item.id))
+		.slice(0, 5)
+		.map((task) => ({
+			...task,
+			tone: task.overdue ? "danger" : task.severityOrder === 0 ? "warning" : "info",
+			priority: task.overdue || task.severityOrder === 0 ? "高" : task.kind === "verification" ? "中" : "低",
+			when:
+				task.dueTime === null
+					? "未设期限"
+					: task.overdue
+						? `已逾期 · ${formatDate(task.due, { month: "2-digit", day: "2-digit" })}`
+						: `期限 ${formatDate(task.due, { month: "2-digit", day: "2-digit" })}`,
+		}));
+	const queueFilters = [
+		{ value: "", label: "全部", count: state.cases.length },
+		...[
+			["pending-evidence", "待补证据"],
+			["verification", "待验证"],
+			["overdue", "已逾期"],
+		].map(([value, label]) => ({
+			value,
+			label,
+			count: new Set(allTasks.filter((task) => taskMatches(task, value)).map((task) => task.item.id)).size,
 		})),
-		...waitingHypotheses.slice(0, 3).map(({ item, hypothesis }) => ({
-			item,
-			title: `验证分析：${hypothesis.title}`,
-			tone: "warning",
-			view: "analysis",
-			when: formatDate(item.updatedAt, { month: "2-digit", day: "2-digit" }),
-		})),
-		...waitingActions.slice(0, 3).map(({ item, action }) => ({
-			item,
-			title: `跟进措施：${action.title}`,
-			tone: "info",
-			view: "actions",
-			when: formatDate(item.updatedAt, { month: "2-digit", day: "2-digit" }),
-		})),
-	].slice(0, 4);
+	];
 	root.innerHTML = `<section class="case-dashboard">
 		<header class="dashboard-heading"><div><h1>客诉案件工作台</h1><p>按案件查看证据、分析、措施与报告</p></div><div class="dashboard-actions"><label class="dashboard-search">${icon("search", 16)}<input name="query" type="search" placeholder="搜索案件号 / 客户 / 料号" value="${e(state.query)}" data-filter="query"></label><button class="btn btn-primary" type="button" data-action="new-case">${icon("plus", 16)} 新建案件</button></div></header>
-		<div class="case-metrics">
-			<div class="metric-card metric-blue"><span class="metric-icon" aria-hidden="true">${icon("activity", 20)}</span><div><span>进行中</span><strong>${activeCases.length}</strong></div><span class="metric-more" aria-hidden="true">${icon("chevronDown", 14)}</span></div>
-			<div class="metric-card metric-orange"><span class="metric-icon" aria-hidden="true">${icon("target", 20)}</span><div><span>待决策</span><strong>${waitingHypotheses.length}</strong></div><span class="metric-more" aria-hidden="true">${icon("chevronDown", 14)}</span></div>
-			<div class="metric-card metric-green"><span class="metric-icon" aria-hidden="true">${icon("checkCircle", 20)}</span><div><span>已结案</span><strong>${state.cases.filter((item) => item.stage === "D8").length}</strong></div><span class="metric-more" aria-hidden="true">${icon("chevronDown", 14)}</span></div>
-			<div class="metric-card metric-red"><span class="metric-icon" aria-hidden="true">${icon("alert", 20)}</span><div><span>证据缺口</span><strong>${waitingEvidence.length}</strong></div><span class="metric-more" aria-hidden="true">${icon("chevronDown", 14)}</span></div>
-		</div>
 		<div class="dashboard-columns"><div class="dashboard-primary">
-			<section class="dashboard-section case-table-section"><div class="case-list-head"><div><h2>全部案件</h2><span class="subtle">${visible.length} 条记录</span></div><label class="dashboard-filter"><span class="visually-hidden">按严重度筛选</span><select data-filter="severity"><option value="">全部严重度</option><option value="critical"${state.severity === "critical" ? " selected" : ""}>严重</option><option value="major"${state.severity === "major" ? " selected" : ""}>主要</option><option value="minor"${state.severity === "minor" ? " selected" : ""}>一般</option></select></label></div>
+			<section class="dashboard-section case-table-section"><div class="case-list-head"><div><h2>案件队列</h2><span class="subtle">${visible.length} 条记录</span></div><div class="case-list-tools"><div class="dashboard-queue-filters" role="toolbar" aria-label="案件待办筛选">${queueFilters.map((filter) => `<button type="button" class="queue-filter-button ${state.queueFilter === filter.value ? "is-active" : ""}" data-action="queue-filter" data-filter="${e(filter.value)}" aria-pressed="${state.queueFilter === filter.value}">${e(filter.label)}<span>${filter.count}</span></button>`).join("")}</div><label class="dashboard-filter"><span class="visually-hidden">按严重度筛选</span><select data-filter="severity"><option value="">全部严重度</option><option value="critical"${state.severity === "critical" ? " selected" : ""}>严重</option><option value="major"${state.severity === "major" ? " selected" : ""}>主要</option><option value="minor"${state.severity === "minor" ? " selected" : ""}>一般</option></select></label></div></div>
 			${
 				visible.length
-					? `<div class="table-wrap"><table class="data-table case-table"><thead><tr><th>案件</th><th>客户</th><th>料号 / 批次</th><th>阶段</th><th>严重度</th><th>证据确认度</th><th>负责人</th><th>更新</th></tr></thead><tbody>${paged
+					? `<div class="table-wrap"><table class="data-table case-table"><thead><tr><th>案件</th><th>客户</th><th>料号 / 批次</th><th>阶段</th><th>严重度</th><th>证据确认度</th><th>负责人</th><th>下一步</th><th>期限</th></tr></thead><tbody>${paged
 							.map((item) => {
 								const evidenceCount = (item.evidence || []).length;
 								const completeEvidence = (item.evidence || []).filter(
@@ -241,7 +353,27 @@ function renderDashboard() {
 								]
 									.filter(Boolean)
 									.join(" · ");
-								return `<tr data-action="open-case" data-id="${e(item.id)}" tabindex="0"><td><strong>${e(item.title || "未命名案件")}</strong><small>${e(item.number || "未编号")}</small></td><td>${e(item.customer || "未填写")}</td><td><strong>${e(item.part || "未填写")}</strong><small>${e(batchQuantity || "批次未记录")}</small></td><td><span class="status-tag">${e(item.stage || "D1")}</span></td><td><span class="severity-tag ${e(item.severity || "major")}">${({ critical: "严重", major: "主要", minor: "一般" })[item.severity] || "主要"}</span></td><td><span class="evidence-meter ${evidencePercent === 100 ? "is-complete" : ""}"><i style="width:${evidencePercent}%"></i></span><span class="evidence-percent">${evidencePercent}%</span></td><td>${e(item.owner || "未分配")}</td><td>${e(formatDate(item.updatedAt, { month: "2-digit", day: "2-digit" }))}</td></tr>`;
+								const nextTask = nextByCase.get(item.id);
+								const nextTaskLabel = nextTask?.title || (item.stage === "D8" ? "已结案" : "暂无待办");
+								const nextTaskStatus = nextTask
+									? nextTask.overdue
+										? "已逾期"
+										: nextTask.kind === "evidence"
+											? "待补证据"
+											: taskMatches(nextTask, "verification")
+												? "待验证"
+												: nextTask.status === "doing"
+													? "进行中"
+													: "待开始"
+									: item.stage === "D8"
+										? "已结案"
+										: "暂无待办";
+								const dueLabel = nextTask
+									? nextTask.dueTime === null
+										? "未设期限"
+										: formatDate(nextTask.due, { month: "2-digit", day: "2-digit" })
+									: "—";
+								return `<tr data-action="open-case" data-id="${e(item.id)}" tabindex="0"><td><strong>${e(item.title || "未命名案件")}</strong><small>${e(item.number || "未编号")}</small><small class="case-updated">更新 ${e(formatDate(item.updatedAt, { month: "2-digit", day: "2-digit" }))}</small></td><td>${e(item.customer || "未填写")}</td><td><strong>${e(item.part || "未填写")}</strong><small>${e(batchQuantity || "批次未记录")}</small></td><td><span class="status-tag">${e(item.stage || "D1")}</span><small>${e(stageName(item.stage || "D1"))}</small></td><td><span class="severity-tag ${e(item.severity || "major")}">${({ critical: "严重", major: "主要", minor: "一般" })[item.severity] || "主要"}</span></td><td><span class="evidence-meter ${evidencePercent === 100 ? "is-complete" : ""}"><i style="width:${evidencePercent}%"></i></span><span class="evidence-percent">${evidencePercent}%</span></td><td>${e(item.owner || "未分配")}</td><td class="case-next-task"><strong>${e(nextTaskLabel)}</strong><small>${e(nextTaskStatus)}${nextTask?.owner ? ` · ${e(nextTask.owner)}` : ""}</small></td><td class="case-task-due ${nextTask?.overdue ? "is-overdue" : ""}">${e(dueLabel)}</td></tr>`;
 							})
 							.join("")}</tbody></table></div>`
 					: '<div class="empty">当前条件下没有案件。调整筛选条件或新建案件。</div>'
@@ -259,10 +391,10 @@ function renderDashboard() {
 			}
 			</section>
 		</div><aside class="dashboard-rail">
-			<section class="dashboard-section rail-panel"><div class="rail-heading"><h2>今日待办<span class="rail-count">${tasks.length}</span></h2><details class="rail-more"><summary aria-label="待办更多操作">${icon("more", 16)}</summary><div class="rail-more-menu"><button type="button" data-action="refresh">刷新数据</button></div></details></div>${tasks.length ? `<ul class="task-list">${tasks.map((task) => `<li><button type="button" data-action="open-case" data-id="${e(task.item.id)}" data-view="${task.view}"><span class="task-check ${task.tone}" aria-hidden="true"></span><span class="task-copy"><strong>${e(task.title)}</strong><span class="task-meta"><span class="priority-tag priority-${task.tone === "danger" ? "high" : task.tone === "warning" ? "medium" : "low"}">${priorityLabel[task.tone]}</span><time>${e(task.when)}</time></span></span></button></li>`).join("")}</ul>` : '<p class="rail-empty">暂无待处理事项</p>'}</section>
-			<section class="dashboard-section rail-panel agent-panel"><div class="rail-heading"><h2>Agent 动态<span class="rail-count">${agentActions.length}</span></h2><details class="rail-more"><summary aria-label="Agent 动态更多操作">${icon("more", 16)}</summary><div class="rail-more-menu"><button type="button" data-action="refresh">刷新数据</button></div></details></div>${agentActions.length ? `<ul class="agent-list">${agentActions.map(({ item, activity }) => `<li><button type="button" class="agent-item" data-action="open-case" data-id="${e(item.id)}"><span class="agent-file" aria-hidden="true">${icon("file", 16)}</span><span class="agent-copy"><strong>${e(activity.text)}</strong><small>${e(item.number)} · ${e(formatDate(activity.at, { month: "2-digit", day: "2-digit" }))}</small></span></button></li>`).join("")}</ul><button type="button" class="rail-link" data-action="open-case" data-id="${e(agentActions[0].item.id)}" data-view="dashboard">查看案件动态 ${icon("arrow", 13)}</button>` : '<p class="rail-empty">暂无 Agent 动作记录。完成分析或生成报告后，服务端记录会显示在这里。</p>'}</section>
+			<section class="dashboard-section rail-panel"><div class="rail-heading"><h2>优先待办<span class="rail-count">${tasks.length}</span></h2><details class="rail-more"><summary aria-label="待办更多操作">${icon("more", 16)}</summary><div class="rail-more-menu"><button type="button" data-action="refresh">刷新数据</button></div></details></div>${tasks.length ? `<ul class="task-list">${tasks.map((task) => `<li><button type="button" data-action="open-case" data-id="${e(task.item.id)}" data-view="${task.view}"><span class="task-check ${task.tone}" aria-hidden="true"></span><span class="task-copy"><strong>${e(task.title)}</strong><small class="task-case">${e(caseSummary(task.item))}</small><span class="task-meta"><span class="priority-tag priority-${task.tone === "danger" ? "high" : task.tone === "warning" ? "medium" : "low"}">${e(task.priority)}</span>${task.owner ? `<span>${e(task.owner)}</span>` : ""}<time>${e(task.when)}</time></span></span></button></li>`).join("")}</ul>` : '<p class="rail-empty">暂无待处理事项</p>'}</section>
+			<section class="dashboard-section rail-panel agent-panel"><div class="rail-heading"><h2>Agent 动态<span class="rail-count">${agentActions.length}</span></h2><details class="rail-more"><summary aria-label="Agent 动态更多操作">${icon("more", 16)}</summary><div class="rail-more-menu"><button type="button" data-action="refresh">刷新数据</button></div></details></div>${agentActions.length ? `<ul class="agent-list">${agentActions.map(({ item, activity }) => `<li><button type="button" class="agent-item" data-action="open-case" data-id="${e(item.id)}"><span class="agent-file" aria-hidden="true">${icon("file", 16)}</span><span class="agent-copy"><strong>${e(activity.text)}</strong><small>${e(item.number)} · ${e(formatDate(activity.at, { month: "2-digit", day: "2-digit" }))}</small></span></button></li>`).join("")}</ul><button type="button" class="rail-link" data-action="open-case" data-id="${e(agentActions[0].item.id)}" data-view="dashboard">查看案件动态 ${icon("arrow", 13)}</button>` : '<p class="rail-empty">暂无 Agent 动态</p>'}</section>
 		</aside></div>
-		<section class="dashboard-section dashboard-summary"><div class="summary-title"><span class="summary-bulb" aria-hidden="true">${icon("activity", 17)}</span><h2>案件摘要</h2></div><div class="summary-stat blue"><span class="summary-stat-icon" aria-hidden="true">${icon("file", 14)}</span><span>本月新增案件</span><strong>${createdThisMonth}</strong></div><div class="summary-stat orange"><span class="summary-stat-icon" aria-hidden="true">${icon("alert", 14)}</span><span>待补证据</span><strong>${waitingEvidence.length}</strong></div><div class="summary-stat green"><span class="summary-stat-icon" aria-hidden="true">${icon("shield", 14)}</span><span>未完成措施</span><strong>${waitingActions.length}</strong></div><span class="summary-note">${waitingEvidence.length || waitingActions.length ? "先处理待补证据与未完成措施，再推进闭环。" : "证据已确认，可继续生成客户报告。"}</span><a class="summary-link" href="/cases?view=evidence">查看资料与证据 ${icon("arrow", 14)}</a></section>
+
 	</section>`;
 }
 
@@ -307,7 +439,13 @@ function renderGlobalWorkspace() {
 		);
 	root.innerHTML = renderGlobalCanvas(config, { query, matches });
 	// 重渲染后恢复横向位置，并保证当前选中的案件卡片可见。
-	if (state.view === "analysis" || state.view === "actions" || state.view === "evidence") {
+	if (
+		state.view === "analysis" ||
+		state.view === "actions" ||
+		state.view === "evidence" ||
+		state.view === "query" ||
+		state.view === "reports"
+	) {
 		const track = root.querySelector("[data-carousel-track]");
 		if (track) {
 			const offset =
@@ -315,7 +453,11 @@ function renderGlobalWorkspace() {
 					? state.analysisCarouselOffset
 					: state.view === "actions"
 						? state.actionsCarouselOffset
-						: state.evidenceCarouselOffset;
+						: state.view === "evidence"
+							? state.evidenceCarouselOffset
+							: state.view === "reports"
+								? state.reportsCarouselOffset
+								: state.queryCarouselOffset;
 			track.scrollLeft = offset;
 			const card = track.querySelector(".analysis-case-card.is-selected, .analysis-case-tab.is-selected");
 			if (card) {
@@ -339,6 +481,8 @@ function syncCaseCarousel() {
 	if (state.view === "analysis") state.analysisCarouselOffset = track.scrollLeft;
 	else if (state.view === "actions") state.actionsCarouselOffset = track.scrollLeft;
 	else if (state.view === "evidence") state.evidenceCarouselOffset = track.scrollLeft;
+	else if (state.view === "reports") state.reportsCarouselOffset = track.scrollLeft;
+	else if (state.view === "query") state.queryCarouselOffset = track.scrollLeft;
 	const max = track.scrollWidth - track.clientWidth;
 	const overflow = max > 2;
 	const atStart = track.scrollLeft <= 2;
@@ -364,10 +508,6 @@ function renderGlobalCanvas(config, context) {
 	if (state.view === "query") return renderQueryWorkbench(config, context);
 	if (state.view === "actions") return renderActionsWorkbench(config, context);
 	return renderReportsWorkbench(config, context);
-}
-
-function globalHeader(config, count, filterLabel = "搜索当前工作区") {
-	return `<header class="global-heading"><div class="global-page-title"><span class="global-title-icon">${icon(config.icon, 22)}</span><div><h1>${config.title}</h1><p>${config.summary}</p></div></div><div class="global-header-tools"><span class="global-total"><strong>${count}</strong> 条记录</span><label class="global-search">${icon("search", 15)}<input type="search" data-filter="workspace" value="${e(state.workspaceQuery)}" placeholder="${filterLabel}"></label></div></header>`;
 }
 
 function caseSummary(item) {
@@ -626,34 +766,207 @@ function renderAnalysisWorkbench(config, { query, matches }) {
 	return `<section class="global-workspace view-analysis">${compactHeader}${renderCaseCarousel(activeCases, activeCase, state.analysisCasePickerOpen, "analysis", "", "analysis-tabs")}<div class="analysis-workbench"><aside class="analysis-case-rail"><div class="workbench-subhead"><div><span>${icon("timeline", 17)}</span><h2>8D 处理过程</h2></div><small>${activeCase ? e(activeCase.stage) : "—"}</small></div><div class="analysis-stage-list">${stageRail}</div></aside><section class="analysis-main"><div class="workbench-subhead"><div><span>${icon("target", 17)}</span><h2>假设与证据${activeCase ? `（${e(caseSummary(activeCase))}）` : ""}</h2></div><small>${visible.length} 个分析方向</small></div><div class="hypothesis-work-grid">${cards || `<div class="workbench-empty">${query ? "没有匹配的分析" : "案件尚无已保存的假设"}</div>`}</div></section>${inspector}</div></section>`;
 }
 
-function renderQueryWorkbench(config, { query, matches }) {
-	const entries = state.cases.flatMap((item) => (item.attachments || []).map((attachment) => ({ item, attachment })));
-	const visible = entries.filter(({ item, attachment }) =>
-		matches(caseSummary(item), attachment.name, attachment.excerpt),
+const QUERY_STAGE_LABELS = {
+	D1: "D1 组建团队",
+	D2: "D2 问题描述",
+	D3: "D3 临时围堵",
+	D4: "D4 根本原因",
+	D5: "D5 纠正措施",
+	D6: "D6 效果验证",
+	D7: "D7 预防再发",
+	D8: "D8 结案",
+};
+
+// 文件类型和扩展名都从真实文件名推导，界面不再展示原始 MIME 字符串。
+function attachmentTypeLabel(attachment) {
+	const name = String(attachment?.name || "").toLocaleLowerCase();
+	if (/\.pptx?$/.test(name)) return "PPTX 演示文稿";
+	if (/\.(xlsx|xlsm|xls|csv)$/.test(name)) return "Excel 表格";
+	if (/\.pdf$/.test(name)) return "PDF 文档";
+	if (/\.docx?$/.test(name)) return "Word 文档";
+	if (/\.(png|jpe?g|webp|bmp)$/.test(name)) return "图片";
+	return "案件文件";
+}
+
+function attachmentExtension(attachment) {
+	const match = String(attachment?.name || "").match(/(\.[a-z0-9]+)$/i);
+	return match ? match[1].toLocaleLowerCase() : "";
+}
+
+// 长哈希文件名保留头尾，确保扩展名和可辨识片段都可见。
+function shortFileName(name, max = 26) {
+	const value = String(name || "");
+	if (value.length <= max) return value;
+	const dot = value.lastIndexOf(".");
+	const ext = dot > 0 ? value.slice(dot) : "";
+	const stem = dot > 0 ? value.slice(0, dot) : value;
+	const head = Math.max(6, Math.ceil((max - ext.length - 1) * 0.6));
+	const tail = Math.max(4, max - ext.length - 1 - head);
+	return `${stem.slice(0, head)}…${stem.slice(-tail)}${ext}`;
+}
+
+// 只识别记录开头带 D1-D8 标题的切片，避免把正文中的偶然提及当成阶段。
+function queryStageOf(text) {
+	const match = String(text || "").match(/^\s*(D[1-8])\b/);
+	return match ? QUERY_STAGE_LABELS[match[1]] || "" : "";
+}
+
+function queryPageRange(location) {
+	const match = String(location || "").match(/第\s*(\d+)(?:\s*[–—\-~至]\s*(\d+))?\s*页/);
+	if (!match) return null;
+	const start = Number(match[1]);
+	const end = Number(match[2] || match[1]);
+	if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+	return [Math.min(start, end), Math.max(start, end)];
+}
+
+// 已入链页码来自真实证据：优先使用查询快照行号，其次解析证据位置中的页码范围。
+function linkedRecordLines(item, attachment) {
+	const lines = new Set();
+	for (const evidence of item?.evidence || []) {
+		const snapshot = evidence.querySnapshot;
+		if (snapshot?.sourceAttachmentId === attachment.id && Number.isFinite(Number(snapshot.row))) {
+			lines.add(Number(snapshot.row));
+		}
+		if (evidence.attachmentId && evidence.attachmentId !== attachment.id) continue;
+		if (!evidence.attachmentId && !snapshot) continue;
+		const range = queryPageRange(evidence.location);
+		if (!range) continue;
+		for (let line = range[0]; line <= range[1]; line++) lines.add(line);
+	}
+	return lines;
+}
+
+function highlightQueryText(text, keyword) {
+	const source = String(text || "");
+	const term = String(keyword || "").trim();
+	if (!term) return e(source);
+	const lower = source.toLocaleLowerCase();
+	const target = term.toLocaleLowerCase();
+	let cursor = 0;
+	let output = "";
+	while (cursor < source.length) {
+		const index = lower.indexOf(target, cursor);
+		if (index < 0) {
+			output += e(source.slice(cursor));
+			break;
+		}
+		output += `${e(source.slice(cursor, index))}<mark>${e(source.slice(index, index + term.length))}</mark>`;
+		cursor = index + term.length;
+	}
+	return output;
+}
+
+// 原始解析文本可能使用小写能量单位，展示层统一空格和大小写。
+function normalizeEnergyUnits(text) {
+	return String(text || "")
+		.replace(/\s+/g, " ")
+		.replace(/(\d)\s*mj\b/gi, "$1 mJ")
+		.trim();
+}
+
+function queryHitLabel(text, keyword) {
+	const source = String(text || "");
+	const term = String(keyword || "").trim();
+	if (!term || !source.toLocaleLowerCase().includes(term.toLocaleLowerCase())) return "";
+	const measurement = source.match(/(\d+(?:\.\d+)?\s*(?:mJ|mj|毫焦))/);
+	return `命中: ${measurement ? normalizeEnergyUnits(measurement[1]) : term}`;
+}
+
+function renderQueryWorkbench() {
+	// 多项目切换只使用真实进行中案件，文件与记录全部来自当前选中案件。
+	const cases = state.cases.filter((item) => item.stage !== "D8");
+	const activeCase = cases.find((item) => item.id === state.queryCaseId) || cases[0];
+	if (activeCase) state.queryCaseId = activeCase.id;
+	const attachments = activeCase?.attachments || [];
+	const attachment = attachments.find((item) => item.id === state.queryAttachmentId) || attachments[0];
+	if (attachment) state.queryAttachmentId = attachment.id;
+	const records = Array.isArray(attachment?.records) ? attachment.records : [];
+	const linkedLines = activeCase && attachment ? linkedRecordLines(activeCase, attachment) : new Set();
+	const linkedCount = records.filter((record) => linkedLines.has(Number(record.line))).length;
+	const d4Records = records.filter((record) => queryStageOf(record.text) === "D4 根本原因");
+	const pendingRecords = records.filter((record) => !linkedLines.has(Number(record.line)));
+	const parsedCount = attachments.filter((item) => item.parseStatus === "parsed").length;
+	const unsupportedCount = attachments.filter((item) => item.parseStatus === "unsupported").length;
+	const recordTotal = attachments.reduce(
+		(sum, item) => sum + (Array.isArray(item.records) ? item.records.length : 0),
+		0,
 	);
-	const selected = visible.find(({ attachment }) => attachment.id === state.globalAttachmentId) || visible[0];
-	if (selected) state.globalAttachmentId = selected.attachment.id;
-	const sourceRows = visible
-		.map(({ item, attachment }) => {
-			const active = selected?.attachment.id === attachment.id;
-			const status =
-				attachment.parseStatus === "parsed"
-					? "已解析"
-					: attachment.parseStatus === "unsupported"
-						? "暂不支持解析"
-						: "解析状态待确认";
-			return `<button type="button" class="query-source-option ${active ? "is-selected" : ""}" data-action="select-global-source" data-id="${e(attachment.id)}" aria-pressed="${active}"><span class="query-source-icon">${icon("file", 18)}</span><span class="query-source-copy"><strong>${e(item.customer)} · ${e(item.title)}</strong><small>${e(attachment.name)}</small></span><span class="query-source-state">${e(status)}</span></button>`;
+	const keyword = state.queryKeyword.trim();
+	const matched = keyword
+		? records.filter((record) =>
+				String(record.text || "")
+					.toLocaleLowerCase()
+					.includes(keyword.toLocaleLowerCase()),
+			)
+		: records;
+	const visibleRecords = matched
+		.filter((record) => {
+			if (state.queryFilter === "d4") return queryStageOf(record.text) === "D4 根本原因";
+			if (state.queryFilter === "pending") return !linkedLines.has(Number(record.line));
+			return true;
+		})
+		// 关键测量值切片排在前面，让需要重点复核的记录第一屏可见。
+		.sort((a, b) => {
+			const keyA = /310\s*mj/i.test(String(a.text || "")) ? 1 : 0;
+			const keyB = /310\s*mj/i.test(String(b.text || "")) ? 1 : 0;
+			return keyB - keyA || Number(a.line) - Number(b.line);
+		});
+	const sourceRows = attachments
+		.map((item) => {
+			const active = item.id === attachment?.id;
+			const parsed = item.parseStatus === "parsed";
+			const unsupported = item.parseStatus === "unsupported";
+			const count = Array.isArray(item.records) ? item.records.length : 0;
+			return `<button type="button" class="query-v2-source ${active ? "is-selected" : ""}" data-action="select-global-source" data-id="${e(item.id)}" aria-pressed="${active}"><span class="query-v2-source-icon">${icon("file", 17)}</span><span class="query-v2-source-copy"><strong title="${e(item.name)}">${e(shortFileName(item.name, 24))}</strong><small>${e(attachmentTypeLabel(item))} · ${parsed ? `${count} 条` : unsupported ? "暂不支持解析" : "待解析"}</small></span><span class="query-v2-source-state ${parsed ? "is-parsed" : unsupported ? "is-unsupported" : "is-pending"}">${e(parsed ? "已解析" : unsupported ? "未解析" : "待解析")}</span></button>`;
 		})
 		.join("");
-	const attachment = selected?.attachment;
-	const item = selected?.item;
-	const preview = selected
-		? `<section class="query-document-view"><div class="query-document-toolbar"><span>${icon("file", 17)}${e(attachment.name)}</span><span class="source-status ${attachment.parseStatus === "parsed" ? "is-confirmed" : "is-pending"}">${e(attachment.parseStatus === "parsed" ? "已解析" : attachment.parseStatus === "unsupported" ? "暂不支持解析" : "状态待确认")}</span></div><div class="query-document-sheet"><div class="document-file-mark">${icon("file", 26)}</div><small>${e(attachment.type || "案件文件")} · ${e(caseSummary(item))}</small><h2>${e(attachment.name)}</h2><p>${e(attachment.excerpt || attachment.parseNote || "当前文件尚无可查询的结构化记录。")}</p><div class="query-record-summary"><span>${icon("activity", 16)}可查询记录</span><strong>${Array.isArray(attachment.records) ? attachment.records.length : "未解析"}</strong></div></div><div class="query-sheet-foot"><span>${icon("shield", 14)}查询结果确认后才进入证据链</span><button type="button" data-action="open-case" data-id="${e(item.id)}" data-view="query" data-source-id="${e(attachment.id)}">打开查询条件 ${icon("arrow", 14)}</button></div></section>`
-		: `<div class="query-document-sheet query-empty-sheet">${icon("file", 28)}<strong>${query ? "没有匹配文件" : "暂无可选文件"}</strong><span>案件载入文件后，可在此查看来源与解析状态。</span></div>`;
-	const details = selected
-		? `<aside class="query-inspector"><div class="inspector-head"><span>${icon("activity", 18)}</span><h2>数据源状态</h2></div><dl><dt>案件</dt><dd>${e(caseSummary(item))}</dd><dt>文件类型</dt><dd>${e(attachment.type || "未记录")}</dd><dt>解析状态</dt><dd>${e(attachment.parseStatus === "parsed" ? "已解析" : attachment.parseStatus === "unsupported" ? "暂不支持解析" : "状态待确认")}</dd><dt>记录数</dt><dd>${Array.isArray(attachment.records) ? attachment.records.length : "未解析"}</dd></dl>${attachment.parseNote ? `<p class="query-parse-note">${e(attachment.parseNote)}</p>` : ""}<button class="btn btn-primary inspector-cta" type="button" data-action="open-case" data-id="${e(item.id)}" data-view="query" data-source-id="${e(attachment.id)}">进入案件查询</button></aside>`
-		: "";
-	return `<section class="global-workspace view-query">${globalHeader(config, visible.length, "搜索文件或案件")}<div class="global-kpis">${renderGlobalMetrics()}</div><div class="query-workbench"><aside class="query-source-rail"><div class="workbench-subhead"><div><span>${icon("file", 17)}</span><h2>数据源</h2></div><small>${visible.length} 个文件</small></div><div class="query-source-options">${sourceRows || `<p class="workbench-empty">${query ? "没有匹配文件" : "尚无载入文件"}</p>`}</div></aside>${preview}${details}</div></section>`;
+	const sliceCards = visibleRecords
+		.map((record) => {
+			const line = Number(record.line) || 0;
+			const linked = linkedLines.has(line);
+			const stage = queryStageOf(record.text);
+			const text = normalizeEnergyUnits(record.text);
+			const hit = queryHitLabel(text, keyword);
+			// 310 mJ 是本案真实关键测量值，用细蓝框和琥珀标作为视觉重点。
+			const key = /310\s*mj/i.test(text);
+			const keyValue = text.match(/(\d+(?:\.\d+)?\s*(?:mJ|mj|毫焦))/);
+			const hitLabel = hit || (key && keyValue ? `命中: ${normalizeEnergyUnits(keyValue[1])}` : "");
+			return `<article class="query-v2-slice ${key ? "is-key" : ""} ${linked ? "is-linked" : ""}">
+				<header class="query-v2-slice-head">
+					<span class="query-v2-page">第 ${line || "—"} 页</span>
+					${stage ? `<span class="query-v2-stage">${e(stage)}</span>` : ""}
+					${hitLabel ? `<span class="query-v2-hit">${e(hitLabel)}</span>` : ""}
+					${linked ? `<span class="query-v2-linked">${icon("check", 11)} 已在证据链</span>` : `<button type="button" class="query-v2-link" data-action="link-query-record" data-case-id="${e(activeCase.id)}" data-attachment-id="${e(attachment.id)}" data-line="${line}">${icon("plus", 11)} 加入证据链</button>`}
+				</header>
+				<p title="${e(String(record.text || ""))}">${highlightQueryText(text, keyword || (key ? "310 mJ" : ""))}</p>
+			</article>`;
+		})
+		.join("");
+	const parseLabel =
+		attachment?.parseStatus === "parsed"
+			? "已解析"
+			: attachment?.parseStatus === "unsupported"
+				? "暂不支持解析"
+				: "待解析";
+	const fileName = attachment ? shortFileName(attachment.name, 30) : "";
+	const emptyText = !attachments.length
+		? "当前案件尚无载入文件"
+		: !records.length
+			? "当前文件尚无结构化记录"
+			: keyword
+				? "没有匹配关键词的记录"
+				: "当前筛选下没有记录";
+	return `<section class="global-workspace view-query query-v2">
+		<header class="global-heading query-v2-heading"><div class="query-v2-heading-copy"><h1>数据查询</h1><p>从案件文件进入记录筛选，并将命中内容一键加入证据链。</p></div><div class="global-header-tools"><span class="global-total"><strong>${records.length}</strong> 条记录</span><label class="global-search">${icon("search", 15)}<input type="search" data-filter="query-keyword" data-scope="header" value="${e(state.queryKeyword)}" placeholder="搜索文件或记录内容"></label></div></header>
+		<div class="query-v2-badges"><span class="query-v2-badge is-blue">案件文件 <b>${attachments.length}</b></span><span class="query-v2-badge is-green">可解析 <b>${parsedCount}</b></span><span class="query-v2-badge is-amber">暂不支持解析 <b>${unsupportedCount}</b></span><span class="query-v2-badge is-purple">已载入记录 <b>${recordTotal}</b></span></div>
+		${renderCaseCarousel(cases, activeCase, state.queryCasePickerOpen, "query", "", "analysis-tabs")}
+		<div class="query-v2-workbench">
+			<aside class="query-v2-pane query-v2-sources"><header class="query-v2-pane-head"><div><span>${icon("file", 16)}</span><h2>数据源</h2><small>${activeCase ? e(caseSummary(activeCase)) : "未选择案件"}</small></div><span class="query-v2-count">${attachments.length} 个文件</span></header><div class="query-v2-pane-body"><div class="query-v2-source-list">${sourceRows || `<p class="query-v2-empty">${emptyText}</p>`}</div></div></aside>
+			<section class="query-v2-pane query-v2-records"><header class="query-v2-pane-head"><div><span>${icon("activity", 16)}</span><h2>结构化记录</h2><small>${attachment ? e(fileName) : "未选择文件"}</small></div>${attachment ? `<span class="query-v2-status ${attachment.parseStatus === "parsed" ? "is-parsed" : "is-unsupported"}">${e(parseLabel)}</span>` : ""}</header><div class="query-v2-toolbar"><label class="query-v2-keyword">${icon("search", 13)}<span>筛选关键词：</span><input type="search" data-filter="query-keyword" data-scope="pane" value="${e(state.queryKeyword)}" placeholder="曝光能量"></label><div class="query-v2-pills"><button type="button" class="query-v2-pill ${state.queryFilter === "all" ? "is-active" : ""}" data-action="query-filter" data-value="all">全部 (${records.length})</button><button type="button" class="query-v2-pill ${state.queryFilter === "d4" ? "is-active" : ""}" data-action="query-filter" data-value="d4">D4 根本原因 (${d4Records.length})</button><button type="button" class="query-v2-pill ${state.queryFilter === "pending" ? "is-active" : ""}" data-action="query-filter" data-value="pending">待入链 (${pendingRecords.length})</button></div></div><div class="query-v2-pane-body query-v2-slice-list">${sliceCards || `<p class="query-v2-empty">${emptyText}</p>`}</div></section>
+			<aside class="query-v2-pane query-v2-inspector"><header class="query-v2-pane-head"><div><span>${icon("shield", 16)}</span><h2>数据源状态</h2></div></header><div class="query-v2-pane-body"><dl class="query-v2-fields"><div><dt>案件</dt><dd>${activeCase ? e(caseSummary(activeCase)) : "—"}</dd></div><div><dt>文件类型</dt><dd>${attachment ? `${e(attachmentTypeLabel(attachment))} (${e(attachmentExtension(attachment))})` : "—"}</dd></div><div><dt>解析状态</dt><dd>${e(parseLabel)}</dd></div><div><dt>记录数</dt><dd>${records.length} 条（已入链 ${linkedCount} 条）</dd></div></dl>${attachment?.parseNote ? `<p class="query-v2-note">${e(attachment.parseNote)}</p>` : ""}<p class="query-v2-storage">${icon("shield", 13)} 文件仅用于本案检索，加入证据链前不会写入分析结论。</p>${activeCase ? `<a class="btn btn-primary query-v2-enter" href="/cases?view=query&amp;caseId=${encodeURIComponent(activeCase.id)}">进入案件查询 ${icon("arrow", 13)}</a>` : ""}</div></aside>
+		</div>
+	</section>`;
 }
 
 function renderActionsWorkbench(config, { query, matches }) {
@@ -695,38 +1008,79 @@ function renderActionsWorkbench(config, { query, matches }) {
 	return `<section class="global-workspace view-actions">${compactHeader}${renderCaseCarousel(activeCases, activeCase, state.actionsCasePickerOpen, "actions", activeCase ? `进行中 / ${e(activeCase.stage)}` : "当前案件", "tabs")}<section class="closure-overview compact-overview"><div class="compact-overview-head"><span class="compact-overview-title">${icon("timeline", 14)}8D 闭环进度</span><small>${activeCase ? `${e(activeCase.customer)} · 当前 ${e(activeCase.stage)}` : "暂无进行中案件"}</small></div>${stageTrack}</section><div class="closure-workbench"><section class="closure-action-list"><div class="workbench-subhead"><div><span>${icon("shield", 17)}</span><h2>措施跟进</h2></div><small>${visible.length} 项</small></div><div class="closure-action-items">${actionRows || `<p class="workbench-empty">${query ? "没有匹配措施" : activeCase ? "本案暂无措施记录" : "暂无进行中案件"}</p>`}</div></section>${detail}</div></section>`;
 }
 
-function renderReportsWorkbench(config, { query, matches }) {
-	const reports = state.cases.flatMap((item) => (item.reports || []).map((report) => ({ item, report })));
-	const visibleReports = reports.filter(({ item, report }) => matches(caseSummary(item), report.title));
-	const eligibleCases = state.cases.filter((item) => matches(caseSummary(item)));
-	const selected = visibleReports.find(({ report }) => report.id === state.reportId) || visibleReports[0];
-	const selectedCase =
-		selected?.item || eligibleCases.find((item) => item.id === state.globalReportCaseId) || eligibleCases[0];
-	if (selectedCase) state.globalReportCaseId = selectedCase.id;
-	const railRows = reports.length
-		? visibleReports
-				.map(
-					({ item, report }) =>
-						`<button type="button" class="report-library-item ${selected?.report.id === report.id ? "is-selected" : ""}" data-action="select-global-report" data-id="${e(report.id)}" data-case-id="${e(item.id)}"><span class="report-file-icon">${icon("file", 17)}</span><span><strong>${e(report.title)}</strong><small>${e(item.customer)} · ${e(item.title)}</small><small>${e(new Date(report.createdAt).toLocaleDateString("zh-CN"))} · ${(report.exports || []).map((file) => e(file.format.toUpperCase())).join("、") || "尚无导出"}</small></span></button>`,
-				)
-				.join("")
-		: eligibleCases
-				.map(
-					(item) =>
-						`<button type="button" class="report-library-item ${selectedCase?.id === item.id ? "is-selected" : ""}" data-action="select-global-report-case" data-id="${e(item.id)}"><span class="report-file-icon is-empty">${icon("file", 17)}</span><span><strong>${e(item.title)}</strong><small>${e(item.customer)} · ${e(item.number)}</small><small>尚无已保存报告 · ${e(item.stage)}</small></span></button>`,
-				)
-				.join("");
-	const report = selected?.report;
-	const paperCase = selected?.item || selectedCase;
-	const paper = report
-		? `<article class="report-paper"><header><span>MK　品质工程</span><small>${e(report.caseSnapshot?.number || paperCase.number)}</small></header><h2>${e(report.title)}</h2><p class="report-paper-subtitle">${e(paperCase.customer)}　${e(paperCase.title)}</p>${report.sections.map((section) => `<section><h3>${e(section.title)}</h3><p>${e(section.text || "尚无已保存内容")}</p></section>`).join("")}<footer>生成时间　${e(new Date(report.createdAt).toLocaleString("zh-CN"))}　·　引用 ${report.sources.length} 项来源</footer></article>`
-		: paperCase
-			? `<article class="report-paper report-paper-draft"><header><span>MK　品质工程</span><small>${e(paperCase.number)}</small></header><h2>8D 客诉处理报告</h2><p class="report-paper-subtitle">${e(paperCase.customer)}　${e(paperCase.title)}</p><section><h3>D2　问题描述</h3><p>${e(paperCase.description || "尚未记录问题描述")}</p><p>料号 ${e(paperCase.part || "未记录")}　批次 ${e(paperCase.batch || "未记录")}</p></section><section><h3>D3　临时围堵</h3><p>${e(paperCase.stageNotes?.containment || "尚无已保存内容")}</p></section><section><h3>D4　根因分析</h3><p>${e(paperCase.stageNotes?.occurrenceCause || "尚无已保存内容")}</p><p>${e(paperCase.stageNotes?.escapeCause || "尚无已保存内容")}</p></section><section><h3>D6　效果验证</h3><p>${e(paperCase.closure?.note || "效果验证尚未完成")}</p></section><footer>内容预览 · 当前阶段 ${e(paperCase.stage)} · 证据 ${paperCase.evidence.length} 项</footer></article>`
-			: `<div class="global-graphic-empty">${icon("file", 28)}<strong>${query ? "没有匹配的报告或案件" : "暂无案件"}</strong><span>选择案件后可在案件报告页生成报告。</span></div>`;
-	const configPanel = paperCase
-		? `<aside class="report-config-rail"><div class="inspector-head"><span>${icon("file", 18)}</span><h2>${report ? "导出与来源" : "报告状态"}</h2></div><dl><dt>案件阶段</dt><dd>${e(paperCase.stage)}</dd><dt>效果验证</dt><dd>${paperCase.closure?.validation ? "已验证" : "未完成"}</dd><dt>证据来源</dt><dd>${report ? report.sources.length : paperCase.evidence.length} 项</dd><dt>导出记录</dt><dd>${report ? (report.exports || []).length : 0} 项</dd></dl>${report ? `<div class="report-export-actions"><button type="button" data-action="open-case" data-id="${e(paperCase.id)}" data-view="reports" data-report-id="${e(report.id)}">打开报告与导出</button></div>` : `<p class="report-not-created">尚未生成报告</p><button class="btn btn-primary inspector-cta" type="button" data-action="open-case" data-id="${e(paperCase.id)}" data-view="reports">进入案件生成报告</button>`}</aside>`
+function renderReportsWorkbench(config, { matches }) {
+	// 报告中心只读取真实案件、已保存报告与导出记录，缺失的版本保持空态。
+	const allReports = state.cases.flatMap((item) => item.reports || []);
+	const visibleCases = state.cases.filter((item) =>
+		matches(caseSummary(item), item.number, ...(item.reports || []).map((report) => report.title)),
+	);
+	const activeCase = visibleCases.find((item) => item.id === state.globalReportCaseId) || visibleCases[0] || null;
+	if (activeCase) state.globalReportCaseId = activeCase.id;
+	const reports = activeCase
+		? [...(activeCase.reports || [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+		: [];
+	const visibleReports = activeCase
+		? reports.filter((report) => matches(report.title, caseSummary(activeCase), activeCase.number))
+		: [];
+	const selected = visibleReports.find((report) => report.id === state.reportId) || null;
+	const moment = (value) => {
+		const parsed = new Date(value || "");
+		return Number.isNaN(parsed.getTime())
+			? "—"
+			: parsed.toLocaleString("zh-CN", {
+					year: "numeric",
+					month: "2-digit",
+					day: "2-digit",
+					hour: "2-digit",
+					minute: "2-digit",
+					hour12: false,
+				});
+	};
+	const draftRow = activeCase
+		? `<button type="button" class="report-version ${selected ? "" : "selected"}" data-action="select-report" data-report-id=""><span class="report-version-title"><strong title="实时草稿 · 8D 报告">实时草稿 · 8D 报告</strong><span class="report-pill report-pill-amber">未保存</span></span><span class="report-version-meta">数据更新 ${e(moment(activeCase.updatedAt))} · 基于当前案件</span></button>`
 		: "";
-	return `<section class="global-workspace view-reports">${globalHeader(config, reports.length, "搜索报告或案件")}<div class="global-kpis">${renderGlobalMetrics()}</div><div class="report-workbench"><aside class="report-library"><div class="workbench-subhead"><div><span>${icon("file", 17)}</span><h2>${reports.length ? "报告历史" : "选择案件"}</h2></div><small>${reports.length || eligibleCases.length} 项</small></div><div class="report-library-list">${railRows || `<p class="workbench-empty">${query ? "没有匹配内容" : "暂无报告"}</p>`}</div></aside><section class="report-canvas">${paper}</section>${configPanel}</div></section>`;
+	const versionRows = visibleReports
+		.map((report) => {
+			const formats = [...new Set((report.exports || []).map((file) => file.format.toUpperCase()))];
+			return `<button type="button" class="report-version ${selected?.id === report.id ? "selected" : ""}" data-action="select-global-report" data-id="${e(report.id)}" data-case-id="${e(activeCase.id)}"><span class="report-version-title"><strong title="${e(report.title)}">${e(report.title)}</strong><span class="report-pill report-pill-green">已保存</span></span><span class="report-version-meta">${e(moment(report.createdAt))} · ${e(formats.join("、") || "未导出")}</span></button>`;
+		})
+		.join("");
+	const toc = activeCase
+		? reportTocItems(activeCase)
+				.map(([key, code, label, tone, note]) => {
+					// D4 的曝光能量缺少 mJ 闭环值，目录备注与状态点改为待核查，不升级为已确认。
+					const hasExposureGap = key === "d4" && String(activeCase.stageNotes?.d4 || "").includes("曝光能量");
+					const adjustedNote = hasExposureGap ? "含待核查" : note;
+					const adjustedTone = hasExposureGap ? "warning" : tone;
+					const current = key === "d6";
+					return `<button type="button" class="report-toc-item is-${e(adjustedTone)}${current ? " is-active" : ""}" data-action="jump-report" data-section="${e(key)}"${current ? ' aria-current="step"' : ""}><span class="report-toc-dot"></span><span class="report-toc-code">${e(code)}</span><span class="report-toc-label">${e(label)}</span><span class="report-toc-note">${e(adjustedNote)}</span></button>`;
+				})
+				.join("")
+		: "";
+	const exportDisabled = !selected;
+	const exportButton = (format) =>
+		`<button class="btn btn-quiet" type="button" data-action="export-report" data-format="${format}" data-report-id="${e(selected?.id || "")}" data-case-id="${e(activeCase.id)}"${exportDisabled ? " disabled" : ""} title="${exportDisabled ? "先保存报告版本后可导出" : `导出当前版本 ${format.toUpperCase()}`}">${icon("download", 15)}<span>导出 ${format.toUpperCase()}</span></button>`;
+	const evidenceCount = activeCase?.evidence?.length || 0;
+	const focusedExports = selected?.exports?.length
+		? selected.exports
+		: reports.flatMap((report) => report.exports || []);
+	const exportFormats = [...new Set(focusedExports.map((file) => file.format.toUpperCase()))];
+	const reportPreview = reportPaper(activeCase, selected, state);
+	const checks = activeCase
+		? [
+				activeCase.closure?.validation ? "" : "D6 效果验证持续跟进，尚未完成闭环",
+				activeCase.closure?.prevention ? "" : "D7 预防再发文件未修订",
+				String(activeCase.stageNotes?.d4 || "").includes("曝光能量") ? "D4 曝光能量缺 mJ 闭环值" : "",
+			].filter(Boolean)
+		: [];
+	const workbench = activeCase
+		? `<div class="report-center-workbench">
+			<aside class="report-side report-center-side"><section class="report-side-card report-center-version-card"><div class="report-card-head"><h2>报告版本 <span title="${e(caseSummary(activeCase))}，${reports.length} 份">${e(activeCase.customer)} · ${e(activeCase.title)}，${reports.length} 份</span></h2></div><div class="report-version-list">${draftRow}${versionRows}</div>${reports.length ? "" : '<p class="report-center-hint">尚无已保存版本，生成新版本后会出现在这里。</p>'}</section><section class="report-side-card report-center-toc-card"><div class="report-card-head"><h2>报告目录导航 <span>D1–D8</span></h2></div><div class="report-toc">${toc}</div></section></aside>
+			<section class="report-main report-center-main"><div class="report-toolbar report-center-toolbar"><div class="report-toolbar-copy"><h1>8D 质量改善报告预览</h1></div><div class="case-controls"><button class="btn btn-primary" type="button" data-action="open-global-report-form">${icon("plus", 15)}<span>生成新版本</span></button>${exportButton("pdf")}${exportButton("pptx")}</div></div><div class="report-canvas report-center-canvas" data-report-canvas>${reportPreview}</div></section>
+			<aside class="report-side report-center-side"><section class="report-side-card"><div class="report-card-head"><h2>导出与来源</h2><span class="report-pill ${selected ? "report-pill-green" : "report-pill-gray"}">${selected ? "已保存" : "草稿"}</span></div><dl class="report-center-fields"><div><dt>当前案件</dt><dd>${e(caseSummary(activeCase))}</dd></div><div><dt>案件阶段</dt><dd>${e(activeCase.stage)} · ${e(stageName(activeCase.stage))}</dd></div><div><dt>证据来源</dt><dd>${evidenceCount} 项已关联</dd></div><div><dt>导出记录</dt><dd>${focusedExports.length ? `${focusedExports.length} 次${exportFormats.length ? ` (${e(exportFormats.join("、"))})` : ""}` : "0 次"}</dd></div></dl></section><section class="report-side-card report-check-card"><div class="report-card-head"><h2>${icon("alert", 14)}客户输出前检查</h2><span class="report-pill ${checks.length ? "report-pill-amber" : "report-pill-green"}">${checks.length ? `${checks.length} 项待处理` : "可输出"}</span></div>${checks.length ? `<ul class="report-check-list">${checks.map((item) => `<li>${e(item)}</li>`).join("")}</ul>` : '<p class="report-check-empty">当前没有阻塞项。</p>'}<div class="report-switch-row"><span>隐藏内部核对标签</span><button type="button" class="report-switch ${state.hideInternal ? "is-on" : ""}" role="switch" aria-checked="${state.hideInternal}" data-action="toggle-report-tags" aria-label="隐藏内部核对标签"><span></span></button></div></section><a class="btn btn-primary report-center-enter" href="/cases?view=reports&amp;caseId=${encodeURIComponent(activeCase.id)}">进入案件工作台 ${icon("arrow", 13)}</a></aside>
+		</div>`
+		: `<div class="report-center-empty">${icon("file", 28)}<strong>没有匹配的报告或案件</strong><span>调整搜索关键词后重试。</span></div>`;
+	return `<section class="global-workspace view-reports report-center"><header class="global-heading report-center-heading"><div class="report-center-heading-copy"><h1>${config.title}</h1><p>集中管理多案件 8D 报告版本、结构化预览与客户合规导出。</p></div><div class="global-header-tools"><span class="global-total"><strong>${allReports.length}</strong> 条记录</span><label class="global-search">${icon("search", 15)}<input type="search" data-filter="workspace" value="${e(state.workspaceQuery)}" placeholder="搜索报告或案件"></label></div></header><div class="query-v2-badges report-center-badges">${renderGlobalMetrics()}</div>${visibleCases.length ? renderCaseCarousel(visibleCases, activeCase, state.reportsCasePickerOpen, "reports", "", "analysis-tabs") : '<p class="report-center-no-match">没有匹配的案件或报告</p>'}${workbench}${state.globalReportForm && activeCase ? renderCaseForm("report", activeCase) : ""}</section>`;
 }
 
 function renderGlobalMetrics() {
@@ -800,25 +1154,16 @@ function renderGlobalMetrics() {
 			)
 			.join("");
 	}
+	// 报告中心使用内联数据徽标，不再堆叠大指标卡片。
 	const reports = state.cases.flatMap((item) => item.reports || []);
+	const exports = reports.flatMap((report) => report.exports || []);
 	return [
-		["已保存报告", reports.length, "fileCheck"],
-		["可生成案件", state.cases.length, "file"],
-		[
-			"PDF 导出",
-			reports.reduce((sum, item) => sum + (item.exports || []).filter((file) => file.format === "pdf").length, 0),
-			"download",
-		],
-		[
-			"PPT 导出",
-			reports.reduce((sum, item) => sum + (item.exports || []).filter((file) => file.format === "pptx").length, 0),
-			"download",
-		],
+		["已保存报告", reports.length, "is-blue"],
+		["可生成案件", state.cases.length, "is-amber"],
+		["PDF 导出", exports.filter((file) => file.format === "pdf").length, "is-green"],
+		["PPTX 导出", exports.filter((file) => file.format === "pptx").length, "is-purple"],
 	]
-		.map(
-			([label, value, symbol]) =>
-				`<div class="global-kpi">${icon(symbol, 17)}<span>${label}</span><strong>${value}</strong></div>`,
-		)
+		.map(([label, value, tone]) => `<span class="query-v2-badge ${tone}">${label} <b>${value}</b></span>`)
 		.join("");
 }
 
@@ -875,6 +1220,14 @@ function render() {
 	caseMain?.classList.toggle("is-dashboard", !state.error && !state.current && state.view === "dashboard");
 	// 详情页需要锁定视口高度，工作台则保持自然滚动。
 	caseMain?.classList.toggle("is-case-detail", Boolean(state.current) && !state.error);
+	// 全局数据查询同样锁定一屏，三栏内部各自滚动。
+	caseMain?.classList.toggle("is-query", !state.current && state.view === "query" && !state.error);
+	// 报告中心同样只允许三栏内部滚动，避免整页出现纵向滚动条。
+	caseMain?.classList.toggle("is-reports", !state.current && state.view === "reports" && !state.error);
+	// 只有进入具体案件才显示“案件工作台”层级，全局工作区保持两级面包屑。
+	const showCaseRoot = Boolean(state.current) && !state.error;
+	if (breadcrumbRoot) breadcrumbRoot.hidden = !showCaseRoot;
+	if (breadcrumbSep) breadcrumbSep.hidden = !showCaseRoot;
 	if (state.error) {
 		breadcrumb.textContent = "全部案件";
 		root.innerHTML = `<div class="case-error"><h1>案件数据无法载入</h1><p>${e(state.error)}</p><button class="btn" data-action="retry">重新载入</button></div>`;
@@ -889,7 +1242,7 @@ function render() {
 		renderDashboard();
 		return;
 	}
-	breadcrumb.textContent = state.current.number || "案件详情";
+	breadcrumb.textContent = state.current.title || "案件详情";
 	root.innerHTML =
 		renderPanel(state.current, state.tab, state) +
 		(state.formHtml || (state.form ? renderCaseForm(state.form, state.current, state.formPayload) : "")) +
@@ -1058,6 +1411,59 @@ function inputValues(form) {
 	return Object.fromEntries(new FormData(form).entries());
 }
 
+// 生成 8D 报告版本；案件详情与全局报告中心共用同一套章节、来源与快照规则。
+async function createReportFromValues(record, values) {
+	const sections = [
+		"D1 组建团队",
+		"D2 问题描述",
+		"D3 临时围堵",
+		"D4 根因分析",
+		"D5 纠正措施",
+		"D6 效果验证",
+		"D7 预防再发",
+		"D8 结案",
+	].map((title, index) => ({
+		title,
+		text: values[`section_${index}`] || "",
+	}));
+	const sources =
+		values.includeSources === "no"
+			? []
+			: (record.evidence || [])
+					.filter((item) => item.status !== "pending")
+					.map(({ id, title, source, location }) => ({ id, title, source, location }));
+	const report = {
+		id: newId(),
+		title: values.title,
+		createdAt: new Date().toISOString(),
+		status: "已保存",
+		sections,
+		sources,
+		internalNotes: reportChecks(record),
+		caseSnapshot: {
+			number: record.number,
+			title: record.title,
+			customer: record.customer,
+			part: record.part,
+			customerPart: record.customerPart || "",
+			batch: record.batch || "",
+			quantity: record.quantity ?? null,
+			quantityTotal: record.quantityTotal ?? null,
+			defectRate: record.defectRate || "",
+			severity: record.severity || "",
+			productionDate: record.productionDate || "",
+			productionDateStatus: record.productionDateStatus || "confirmed",
+			stage: record.stage,
+			closure: structuredClone(record.closure || {}),
+		},
+	};
+	await api(`/api/cases/${encodeURIComponent(record.id)}`, {
+		method: "PATCH",
+		body: JSON.stringify({ reports: [...(record.reports || []), report] }),
+	});
+	return report;
+}
+
 async function submit(form) {
 	const values = inputValues(form);
 	if (form.dataset.form === "new-case") {
@@ -1082,6 +1488,17 @@ async function submit(form) {
 		await reviewKnowledgeCandidate(candidate.caseId, candidate.candidate.id, "published", values);
 		state.knowledgeEdit = null;
 		return renderKnowledge();
+	}
+	// 全局报告中心没有 state.current，按当前选中案件生成并停留在报告中心。
+	if (form.dataset.form === "report" && !state.current) {
+		const record = state.cases.find((item) => item.id === state.globalReportCaseId);
+		if (!record) throw new Error("请先选择案件");
+		const report = await createReportFromValues(record, values);
+		state.globalReportForm = false;
+		state.reportId = report.id;
+		await loadCases();
+		render();
+		return notify("报告已保存");
 	}
 	const endpoint = `/api/cases/${encodeURIComponent(state.current.id)}`;
 	if (form.dataset.form === "case") {
@@ -1199,49 +1616,7 @@ async function submit(form) {
 		return render();
 	}
 	if (form.dataset.form === "report") {
-		const sections = [
-			"D1 组建团队",
-			"D2 问题描述",
-			"D3 临时围堵",
-			"D4 根因分析",
-			"D5 纠正措施",
-			"D6 效果验证",
-			"D7 预防再发",
-			"D8 结案",
-		].map((title, index) => ({
-			title,
-			text: values[`section_${index}`] || "",
-		}));
-		const sources =
-			values.includeSources === "no"
-				? []
-				: (state.current.evidence || [])
-						.filter((item) => item.status !== "pending")
-						.map(({ id, title, source, location }) => ({ id, title, source, location }));
-		const report = {
-			id: newId(),
-			title: values.title,
-			createdAt: new Date().toISOString(),
-			status: "已保存",
-			sections,
-			sources,
-			caseSnapshot: {
-				number: state.current.number,
-				title: state.current.title,
-				customer: state.current.customer,
-				part: state.current.part,
-				customerPart: state.current.customerPart || "",
-				batch: state.current.batch || "",
-				productionDate: state.current.productionDate || "",
-				productionDateStatus: state.current.productionDateStatus || "confirmed",
-				stage: state.current.stage,
-				closure: structuredClone(state.current.closure || {}),
-			},
-		};
-		await api(endpoint, {
-			method: "PATCH",
-			body: JSON.stringify({ reports: [...(state.current.reports || []), report] }),
-		});
+		const report = await createReportFromValues(state.current, values);
 		state.reportId = report.id;
 		state.form = "";
 		await refresh(state.current.id);
@@ -1288,6 +1663,47 @@ async function addQueryEvidence(index) {
 	setRoute("evidence", state.current.id);
 	await refresh(state.current.id);
 	notify("证据已加入案件");
+}
+
+async function addQueryRecordEvidence(caseId, attachmentId, line) {
+	const item = state.cases.find((entry) => entry.id === caseId);
+	const source = item?.attachments?.find((entry) => entry.id === attachmentId);
+	const record = source?.records?.find((entry) => Number(entry.line) === Number(line));
+	if (!item || !source || !record) throw new Error("记录已变化，请重新载入");
+	const existing = (item.evidence || []).some((evidence) => {
+		if (evidence.querySnapshot?.sourceAttachmentId === attachmentId)
+			return Number(evidence.querySnapshot.row) === Number(line);
+		if (evidence.attachmentId !== attachmentId) return false;
+		const range = queryPageRange(evidence.location);
+		return Boolean(range && line >= range[0] && line <= range[1]);
+	});
+	if (existing) return notify("该记录已在证据链中");
+	const evidence = {
+		id: newId(),
+		title: String(record.text || "").slice(0, 80),
+		kind: "案件文件记录",
+		source: source.name,
+		location: `第 ${line} 页`,
+		date: record.timestamp || record.date || "",
+		excerpt: String(record.text || ""),
+		attachmentId: source.id,
+		strength: "A",
+		status: "pending",
+		querySnapshot: {
+			sourceAttachmentId: source.id,
+			sourceName: source.name,
+			filters: { keyword: state.queryKeyword, filter: state.queryFilter },
+			row: line,
+		},
+	};
+	await api(`/api/cases/${encodeURIComponent(caseId)}`, {
+		method: "PATCH",
+		body: JSON.stringify({ evidence: [...(item.evidence || []), evidence] }),
+	});
+	// 数据查询页保持原位，只刷新真实数据，让切片立即变为“已在证据链”。
+	await loadCases();
+	notify("已加入证据链");
+	render();
 }
 
 async function confirmEvidence(evidenceId) {
@@ -1348,9 +1764,11 @@ async function reviewKnowledgeCandidate(caseId, candidateId, status, changes = {
 	notify(status === "published" ? "知识已发布" : "候选已退回");
 }
 
-async function downloadReport(reportId, format) {
+async function downloadReport(reportId, format, caseId = state.current?.id) {
+	if (!caseId) throw new Error("请先选择案件");
+	const internalOption = format === "pdf" ? `&hideInternal=${state.hideInternal}` : "";
 	const response = await fetch(
-		`/api/cases/${encodeURIComponent(state.current.id)}/reports/${encodeURIComponent(reportId)}/export?format=${encodeURIComponent(format)}`,
+		`/api/cases/${encodeURIComponent(caseId)}/reports/${encodeURIComponent(reportId)}/export?format=${encodeURIComponent(format)}${internalOption}`,
 		{ credentials: "same-origin" },
 	);
 	if (!response.ok) {
@@ -1361,13 +1779,19 @@ async function downloadReport(reportId, format) {
 	const url = URL.createObjectURL(blob);
 	const link = document.createElement("a");
 	link.href = url;
-	const report = state.current.reports.find((item) => item.id === reportId);
+	const record = state.current?.id === caseId ? state.current : state.cases.find((item) => item.id === caseId);
+	const report = (record?.reports || []).find((item) => item.id === reportId);
 	link.download = `${String(report?.title || "客诉报告")
 		.replace(/[<>:"/\\|?*\r\n]/g, "_")
 		.slice(0, 100)}.${format}`;
 	link.click();
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
-	await refresh(state.current.id);
+	// 全局报告中心导出后刷新列表，让导出次数与格式立即反映真实记录。
+	if (state.current?.id === caseId) await refresh(caseId);
+	else {
+		await loadCases();
+		render();
+	}
 	notify(`已导出 ${format.toUpperCase()}`);
 }
 
@@ -1396,6 +1820,20 @@ async function openAttachment(id) {
 }
 
 root.addEventListener("input", (event) => {
+	if (event.target.dataset.filter === "query-keyword") {
+		const start = event.target.selectionStart;
+		const scope = event.target.dataset.scope || "header";
+		state.queryKeyword = event.target.value;
+		renderGlobalWorkspace();
+		const next =
+			root.querySelector(`[data-filter="query-keyword"][data-scope="${scope}"]`) ||
+			root.querySelector('[data-filter="query-keyword"]');
+		if (next) {
+			next.focus();
+			next.setSelectionRange(start, start);
+		}
+		return;
+	}
 	if (event.target.dataset.filter === "workspace") {
 		const start = event.target.selectionStart;
 		state.workspaceQuery = event.target.value;
@@ -1481,6 +1919,13 @@ root.addEventListener("click", async (event) => {
 	const { action, id } = actionNode.dataset;
 	try {
 		if (action === "new-case") return openNewCase();
+		if (action === "queue-filter") {
+			state.queueFilter = actionNode.dataset.filter || "";
+			state.page = 1;
+			renderDashboard();
+			root.querySelector('[data-action="queue-filter"][aria-pressed="true"]')?.focus();
+			return;
+		}
 		if (action === "page") {
 			const next = Number(actionNode.dataset.page);
 			if (!Number.isFinite(next)) return;
@@ -1516,6 +1961,33 @@ root.addEventListener("click", async (event) => {
 			state.analysisCasePickerOpen = false;
 			return renderGlobalWorkspace();
 		}
+		if (action === "select-global-case-query") {
+			const target = state.cases.find((item) => item.id === id);
+			state.queryCaseId = id;
+			// 切换案件后只保留该案件自己的文件，避免跨项目来源混排。
+			state.queryAttachmentId = target?.attachments?.[0]?.id || "";
+			state.queryCasePickerOpen = false;
+			return renderGlobalWorkspace();
+		}
+		if (action === "query-filter") {
+			state.queryFilter = actionNode.dataset.value || "all";
+			return renderGlobalWorkspace();
+		}
+		if (action === "link-query-record") {
+			return addQueryRecordEvidence(
+				actionNode.dataset.caseId,
+				actionNode.dataset.attachmentId,
+				Number(actionNode.dataset.line),
+			);
+		}
+		if (action === "open-query-case-picker") {
+			state.queryCasePickerOpen = true;
+			return renderGlobalWorkspace();
+		}
+		if (action === "close-query-case-picker") {
+			state.queryCasePickerOpen = false;
+			return renderGlobalWorkspace();
+		}
 		if (action === "select-global-case-actions") {
 			const target = state.cases.find((item) => item.id === id);
 			state.actionsCaseId = id;
@@ -1526,20 +1998,24 @@ root.addEventListener("click", async (event) => {
 		if (
 			action === "open-analysis-case-picker" ||
 			action === "open-actions-case-picker" ||
-			action === "open-evidence-case-picker"
+			action === "open-evidence-case-picker" ||
+			action === "open-reports-case-picker"
 		) {
 			if (action.includes("analysis")) state.analysisCasePickerOpen = true;
 			else if (action.includes("actions")) state.actionsCasePickerOpen = true;
+			else if (action.includes("reports")) state.reportsCasePickerOpen = true;
 			else state.evidenceCasePickerOpen = true;
 			return renderGlobalWorkspace();
 		}
 		if (
 			action === "close-analysis-case-picker" ||
 			action === "close-actions-case-picker" ||
-			action === "close-evidence-case-picker"
+			action === "close-evidence-case-picker" ||
+			action === "close-reports-case-picker"
 		) {
 			if (action.includes("analysis")) state.analysisCasePickerOpen = false;
 			else if (action.includes("actions")) state.actionsCasePickerOpen = false;
+			else if (action.includes("reports")) state.reportsCasePickerOpen = false;
 			else state.evidenceCasePickerOpen = false;
 			return renderGlobalWorkspace();
 		}
@@ -1552,7 +2028,9 @@ root.addEventListener("click", async (event) => {
 			return;
 		}
 		if (action === "select-global-source") {
-			state.globalAttachmentId = id;
+			// 查询页只更新自己的文件选择，避免与证据工作区的选中项互相覆盖。
+			if (state.view === "query") state.queryAttachmentId = id;
+			else state.globalAttachmentId = id;
 			return renderGlobalWorkspace();
 		}
 		if (action === "select-global-action") {
@@ -1566,6 +2044,18 @@ root.addEventListener("click", async (event) => {
 		}
 		if (action === "select-global-report-case") {
 			state.globalReportCaseId = id;
+			return renderGlobalWorkspace();
+		}
+		if (action === "select-global-case-reports") {
+			// 切换案件时清空版本选中，回到该案件的实时草稿预览。
+			state.globalReportCaseId = id;
+			state.reportId = null;
+			state.reportsCasePickerOpen = false;
+			return renderGlobalWorkspace();
+		}
+		if (action === "open-global-report-form") {
+			if (!state.globalReportCaseId) return notify("请先选择案件", true);
+			state.globalReportForm = true;
 			return renderGlobalWorkspace();
 		}
 		if (action === "open-case") {
@@ -1593,7 +2083,8 @@ root.addEventListener("click", async (event) => {
 			setRoute("dashboard", null);
 			return render();
 		}
-		if (action === "refresh" || action === "retry") return refresh(state.current?.id);
+		if (action === "retry") return bootstrap();
+		if (action === "refresh") return refresh(state.current?.id);
 		if (action === "toggle-activity") {
 			// 右栏动态默认只显示三条，展开后在同一位置浏览更多记录。
 			state.activityExpanded = !state.activityExpanded;
@@ -1649,6 +2140,7 @@ root.addEventListener("click", async (event) => {
 		}
 		if (action === "back-to-intake") {
 			state.evidenceMode = "intake";
+			if (new URLSearchParams(location.search).has("evidenceId")) setRoute("evidence");
 			return render();
 		}
 		if (action === "show-attachment-evidence") {
@@ -1657,12 +2149,15 @@ root.addEventListener("click", async (event) => {
 			if (!item) return notify("该资料还没有关联证据", true);
 			state.selectedEvidence = item.id;
 			state.evidenceMode = "detail";
+			setRoute("evidence", state.current.id, item.id);
 			return render();
 		}
 		if (action === "ingest-attachment") return ingestAttachment(actionNode.dataset.attachmentId);
 		if (action === "close-form") {
 			state.form = "";
 			state.formHtml = "";
+			// 报告中心的全局生成表单与案件详情共用关闭动作，需要一并复位。
+			state.globalReportForm = false;
 			return render();
 		}
 		if (action === "close-query-form") {
@@ -1672,6 +2167,7 @@ root.addEventListener("click", async (event) => {
 		if (action === "select-evidence") {
 			state.selectedEvidence = actionNode.dataset.evidenceId;
 			state.evidenceMode = "detail";
+			setRoute("evidence", state.current.id, state.selectedEvidence);
 			return render();
 		}
 		if (action === "copy-source") {
@@ -1714,7 +2210,11 @@ root.addEventListener("click", async (event) => {
 		}
 		if (action === "export-report") {
 			if (!actionNode.dataset.reportId) return notify("请先生成并保存报告版本", true);
-			return downloadReport(actionNode.dataset.reportId, actionNode.dataset.format);
+			return downloadReport(
+				actionNode.dataset.reportId,
+				actionNode.dataset.format,
+				actionNode.dataset.caseId || state.current?.id,
+			);
 		}
 		if (action === "view-attachment") return openAttachment(actionNode.dataset.attachmentId);
 		if (action === "confirm-evidence") return confirmEvidence(actionNode.dataset.evidenceId);
@@ -1741,7 +2241,8 @@ root.addEventListener("click", async (event) => {
 		if (action === "open-case-evidence") {
 			state.current = await api(`/api/cases/${encodeURIComponent(actionNode.dataset.caseId)}`);
 			state.selectedEvidence = actionNode.dataset.evidenceId;
-			setRoute("evidence", state.current.id);
+			state.evidenceMode = "detail";
+			setRoute("evidence", state.current.id, state.selectedEvidence);
 			return render();
 		}
 		if (action === "run-query") return actionNode.closest("form")?.requestSubmit();
@@ -1775,6 +2276,7 @@ root.addEventListener("click", async (event) => {
 			if (!confirm("删除该案件及其附件？此操作不可撤销。")) return;
 			await api(`/api/cases/${encodeURIComponent(state.current.id)}`, { method: "DELETE" });
 			state.current = null;
+			setRoute("dashboard", null);
 			await refresh();
 			return notify("案件已删除");
 		}
@@ -1825,9 +2327,15 @@ async function bootstrap() {
 	state.view = requestedView in viewTabs || requestedView === "knowledge" ? requestedView : "dashboard";
 	state.tab = viewTabs[state.view] || "overview";
 	state.queryOpen = state.view === "query";
+	const evidenceId = state.view === "evidence" && params.get("evidenceId");
+	state.selectedEvidence = evidenceId || null;
+	state.evidenceMode = evidenceId ? "detail" : "intake";
 	state.current = null;
 	await refresh(params.get("caseId") || undefined);
 }
 
 window.addEventListener("popstate", () => void bootstrap());
+window.addEventListener("pageshow", (event) => {
+	if (event.persisted) void bootstrap();
+});
 void bootstrap();
