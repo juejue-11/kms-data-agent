@@ -15,6 +15,12 @@ const breadcrumb = document.getElementById("case-breadcrumb-current");
 const breadcrumbRoot = document.getElementById("case-breadcrumb-root");
 const breadcrumbSep = document.getElementById("case-breadcrumb-sep");
 const toastNode = document.getElementById("case-toast");
+const workspaceToggle = document.getElementById("case-workspace-toggle");
+const workspaceSidebar = document.getElementById("case-sidebar");
+const workspaceClose = document.getElementById("case-workspace-close");
+const workspaceBackdrop = document.getElementById("case-workspace-backdrop");
+const workspaceMain = workspaceToggle.closest("main");
+const narrowScreen = matchMedia("(max-width: 760px)");
 const viewTabs = {
 	dashboard: "overview",
 	evidence: "evidence",
@@ -30,7 +36,7 @@ const state = {
 	tab: "overview",
 	query: "",
 	severity: "",
-	queueFilter: "",
+	dashboardQueueFilter: "",
 	page: 1,
 	pageSize: 10,
 	busy: false,
@@ -106,6 +112,30 @@ function syncNavigation() {
 	}
 }
 
+function setWorkspaceOpen(open, restoreFocus = false) {
+	workspaceToggle.setAttribute("aria-expanded", String(open));
+	workspaceSidebar.classList.toggle("is-open", open);
+	workspaceSidebar.inert = narrowScreen.matches && !open;
+	workspaceMain.inert = open;
+	workspaceBackdrop.hidden = !open;
+	if (open) workspaceClose.focus();
+	else if (restoreFocus) workspaceToggle.focus();
+}
+
+workspaceToggle.addEventListener("click", () => setWorkspaceOpen(true));
+workspaceClose.addEventListener("click", () => setWorkspaceOpen(false, true));
+workspaceBackdrop.addEventListener("click", () => setWorkspaceOpen(false, true));
+narrowScreen.addEventListener("change", () => setWorkspaceOpen(false));
+setWorkspaceOpen(false);
+document.getElementById("sidebar-new-case").addEventListener("click", () => {
+	if (narrowScreen.matches) setWorkspaceOpen(false, true);
+	openNewCase();
+});
+document.addEventListener("keydown", (event) => {
+	if (event.key !== "Escape" || workspaceToggle.getAttribute("aria-expanded") !== "true") return;
+	setWorkspaceOpen(false, true);
+});
+
 function setRoute(view, caseId = state.current?.id, evidenceId) {
 	state.view = view;
 	state.tab = viewTabs[view] || "overview";
@@ -171,6 +201,8 @@ function taskMatches(task, filter) {
 	if (filter === "pending-evidence") return task.kind === "evidence";
 	if (filter === "verification") return task.kind === "verification" || task.status === "verify";
 	if (filter === "overdue") return task.overdue;
+	if (filter === "undated") return task.dueTime === null;
+	if (filter === "upcoming") return task.dueTime !== null && !task.overdue;
 	return true;
 }
 
@@ -202,7 +234,7 @@ function caseTasks(item, now = Date.now()) {
 		if (action.status === "done") continue;
 		tasks.push({
 			kind: "action",
-			title: `跟进措施：${action.title}`,
+			title: action.title,
 			owner: action.owner || "",
 			due: action.due || "",
 			status: action.status,
@@ -252,26 +284,74 @@ async function loadCases() {
 	state.current = state.current ? state.cases.find((item) => item.id === state.current.id) || null : null;
 }
 
+function renderQueueRow(item, task) {
+	const stage = item.stage || "D1";
+	const severity = { critical: "严重", major: "主要", minor: "一般" }[item.severity];
+	const evidence = item.evidence || [];
+	const confirmed = evidence.filter((entry) => entry.status !== "pending").length;
+	const evidencePercent = evidence.length ? Math.round((confirmed / evidence.length) * 100) : 0;
+	const quantity = item.quantityTotal ? `${item.quantity}/${item.quantityTotal}` : item.quantity;
+	const defectDetails = [
+		item.customer,
+		item.measured && `实测 ${item.measured}`,
+		quantity != null && `不良 ${quantity} 件`,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const identifiers = [item.number, item.part, item.batch && `批次 ${item.batch}`].filter(Boolean).join(" · ");
+	const caseUrl = `/cases?caseId=${encodeURIComponent(item.id)}`;
+	const taskUrl = task && `${caseUrl}&view=${encodeURIComponent(task.view)}`;
+	const dueDate = task?.dueTime == null ? "" : new Date(task.dueTime).toLocaleDateString("sv-SE");
+	const updated = new Date(item.updatedAt);
+	const updatedLabel = Number.isFinite(updated.getTime())
+		? updated.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" })
+		: "";
+	let taskStatus = "待开始";
+	if (task?.kind === "evidence") taskStatus = "待补证据";
+	else if (task && taskMatches(task, "verification")) taskStatus = "待验证";
+	else if (task?.status === "doing") taskStatus = "进行中";
+	return `<tr role="row" data-action="open-case" data-id="${e(item.id)}">
+		<td role="cell" class="queue-defect">
+			<a href="${e(caseUrl)}" class="queue-case-link">${e(item.title || "未命名案件")}</a>
+			${defectDetails ? `<small>${e(defectDetails)}</small>` : ""}
+			${identifiers ? `<small class="queue-identifiers">${e(identifiers)}</small>` : ""}
+		</td>
+		<td role="cell" class="queue-stage">${e(stage)} ${e(stageName(stage))}
+			${severity ? `<small class="${item.severity === "critical" ? "queue-critical" : ""}">${severity}</small>` : ""}
+		</td>
+		<td role="cell" class="queue-case-owner">
+			<span class="queue-mobile-label">案件负责人 </span>${e(item.owner || "未分配")}
+			<small class="queue-evidence">证据确认 ${evidencePercent}%</small>
+			${updatedLabel ? `<small class="queue-updated">更新 ${e(updatedLabel)}</small>` : ""}
+		</td>
+		<td role="cell" class="queue-next-task">
+			${task ? `<a href="${e(taskUrl)}" class="queue-task-link">${e(task.title)}</a><small>${taskStatus}</small>` : item.stage === "D8" ? "已结案" : "暂无待办"}
+		</td>
+		<td role="cell" class="queue-task-owner"><span class="queue-mobile-label">待办责任人 </span>${e(task ? task.owner || "未分配" : "—")}</td>
+		<td role="cell" class="queue-task-due${task?.overdue ? " is-overdue" : ""}">
+			<span class="queue-mobile-label">待办期限 </span>${dueDate ? `<time datetime="${e(dueDate)}">${e(dueDate)}</time>` : task ? "未设期限" : "—"}
+			${task?.overdue ? '<small class="queue-overdue">已逾期</small>' : ""}
+		</td>
+	</tr>`;
+}
+
 function renderDashboard() {
 	breadcrumb.textContent = "全部案件";
+	const needle = state.query.trim().toLocaleLowerCase();
+	const cases = state.cases.filter(
+		(item) =>
+			(!state.severity || item.severity === state.severity) &&
+			(!needle ||
+				[item.number, item.title, item.customer, item.part, item.owner].some((value) =>
+					String(value || "")
+						.toLocaleLowerCase()
+						.includes(needle),
+				)),
+	);
 	const now = Date.now();
-	const formatDate = (value, options) => {
-		const date = new Date(value || "");
-		return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", options);
-	};
-	const matchesText = (item) => {
-		const needle = state.query.trim().toLocaleLowerCase();
-		return (
-			!needle ||
-			[item.number, item.title, item.customer, item.part, item.owner].some((value) =>
-				String(value || "")
-					.toLocaleLowerCase()
-					.includes(needle),
-			)
-		);
-	};
-	const allTasks = state.cases.flatMap((item) => caseTasks(item, now)).sort(compareTasks);
-	const filteredTasks = allTasks.filter((task) => taskMatches(task, state.queueFilter));
+	const allTasks = cases.flatMap((item) => caseTasks(item, now)).sort(compareTasks);
+	const filter = state.dashboardQueueFilter;
+	const filteredTasks = allTasks.filter((task) => taskMatches(task, filter));
 	const nextByCase = new Map();
 	const casePriority = new Map();
 	for (const task of filteredTasks) {
@@ -279,21 +359,24 @@ function renderDashboard() {
 		casePriority.set(task.item.id, nextByCase.size);
 		nextByCase.set(task.item.id, task);
 	}
-	const visible = state.cases
-		.filter(
-			(item) =>
-				matchesText(item) &&
-				(!state.severity || item.severity === state.severity) &&
-				(!state.queueFilter || nextByCase.has(item.id)),
-		)
-		.sort((a, b) => {
-			const order = (casePriority.get(a.id) ?? Infinity) - (casePriority.get(b.id) ?? Infinity);
-			return order || String(b.updatedAt).localeCompare(String(a.updatedAt));
-		});
-	// 前端分页只作用于当前筛选结果，页码越界时回落到最后一页。
-	const totalPages = Math.max(1, Math.ceil(visible.length / state.pageSize));
+	// 待办入口列出每项匹配任务，确保同案的多条待办都可查看。
+	const taskMode = ["overdue", "undated", "upcoming"].includes(filter);
+	const rows = taskMode
+		? filteredTasks.map((task) => ({ item: task.item, task }))
+		: cases
+				.filter((item) => !filter || nextByCase.has(item.id))
+				.sort((first, second) => {
+					const order = (casePriority.get(first.id) ?? Infinity) - (casePriority.get(second.id) ?? Infinity);
+					return order || String(second.updatedAt).localeCompare(String(first.updatedAt));
+				})
+				.map((item) => ({ item, task: nextByCase.get(item.id) }));
+	const totalPages = Math.max(1, Math.ceil(rows.length / state.pageSize));
 	const page = Math.min(Math.max(1, state.page), totalPages);
-	const paged = visible.slice((page - 1) * state.pageSize, page * state.pageSize);
+	const paged = rows.slice((page - 1) * state.pageSize, page * state.pageSize);
+	const formatDate = (value, options) => {
+		const date = new Date(value || "");
+		return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", options);
+	};
 	// 只展示服务端记录的 Agent 活动，不把普通案件更新伪装成智能动作。
 	const agentActions = state.cases
 		.flatMap((item) =>
@@ -303,98 +386,91 @@ function renderDashboard() {
 		)
 		.sort((a, b) => String(b.activity.at).localeCompare(String(a.activity.at)))
 		.slice(0, 4);
-	// 待办按逾期、严重度和真实期限排序，缺少期限时明确显示未设期限。
-	const visibleIds = new Set(visible.map((item) => item.id));
-	const tasks = filteredTasks
-		.filter((task) => visibleIds.has(task.item.id))
-		.slice(0, 5)
-		.map((task) => ({
-			...task,
-			tone: task.overdue ? "danger" : task.severityOrder === 0 ? "warning" : "info",
-			priority: task.overdue || task.severityOrder === 0 ? "高" : task.kind === "verification" ? "中" : "低",
-			when:
-				task.dueTime === null
-					? "未设期限"
-					: task.overdue
-						? `已逾期 · ${formatDate(task.due, { month: "2-digit", day: "2-digit" })}`
-						: `期限 ${formatDate(task.due, { month: "2-digit", day: "2-digit" })}`,
-		}));
+
 	const queueFilters = [
-		{ value: "", label: "全部", count: state.cases.length },
+		{ value: "", label: "全部", count: cases.length },
 		...[
 			["pending-evidence", "待补证据"],
 			["verification", "待验证"],
-			["overdue", "已逾期"],
 		].map(([value, label]) => ({
 			value,
 			label,
 			count: new Set(allTasks.filter((task) => taskMatches(task, value)).map((task) => task.item.id)).size,
 		})),
 	];
+	const priorityFilters = [
+		["overdue", "已逾期"],
+		["upcoming", "期限内"],
+		["undated", "未设期限"],
+	].map(([value, label]) => ({
+		value,
+		label,
+		count: allTasks.filter((task) => taskMatches(task, value)).length,
+	}));
+	const renderFilter = ({ value, label, count }) =>
+		`<button type="button" class="queue-filter-button" data-action="queue-filter" data-filter="${value}" aria-pressed="${filter === value}">${label} <span>${count}</span></button>`;
 	root.innerHTML = `<section class="case-dashboard">
-		<header class="dashboard-heading"><div><h1>客诉案件工作台</h1><p>按案件查看证据、分析、措施与报告</p></div><div class="dashboard-actions"><label class="dashboard-search">${icon("search", 16)}<input name="query" type="search" placeholder="搜索案件号 / 客户 / 料号" value="${e(state.query)}" data-filter="query"></label><button class="btn btn-primary" type="button" data-action="new-case">${icon("plus", 16)} 新建案件</button></div></header>
-		<div class="dashboard-columns"><div class="dashboard-primary">
-			<section class="dashboard-section case-table-section"><div class="case-list-head"><div><h2>案件队列</h2><span class="subtle">${visible.length} 条记录</span></div><div class="case-list-tools"><div class="dashboard-queue-filters" role="toolbar" aria-label="案件待办筛选">${queueFilters.map((filter) => `<button type="button" class="queue-filter-button ${state.queueFilter === filter.value ? "is-active" : ""}" data-action="queue-filter" data-filter="${e(filter.value)}" aria-pressed="${state.queueFilter === filter.value}">${e(filter.label)}<span>${filter.count}</span></button>`).join("")}</div><label class="dashboard-filter"><span class="visually-hidden">按严重度筛选</span><select data-filter="severity"><option value="">全部严重度</option><option value="critical"${state.severity === "critical" ? " selected" : ""}>严重</option><option value="major"${state.severity === "major" ? " selected" : ""}>主要</option><option value="minor"${state.severity === "minor" ? " selected" : ""}>一般</option></select></label></div></div>
-			${
-				visible.length
-					? `<div class="table-wrap"><table class="data-table case-table"><thead><tr><th>案件</th><th>客户</th><th>料号 / 批次</th><th>阶段</th><th>严重度</th><th>证据确认度</th><th>负责人</th><th>下一步</th><th>期限</th></tr></thead><tbody>${paged
-							.map((item) => {
-								const evidenceCount = (item.evidence || []).length;
-								const completeEvidence = (item.evidence || []).filter(
-									(evidence) => evidence.status !== "pending",
-								).length;
-								const evidencePercent = evidenceCount
-									? Math.round((completeEvidence / evidenceCount) * 100)
-									: 0;
-								const quantity = item.quantityTotal ? `${item.quantity}/${item.quantityTotal}` : item.quantity;
-								const batchQuantity = [
-									item.batch ? `批次 ${item.batch}` : "",
-									quantity !== undefined ? `不良 ${quantity} pcs` : "",
-								]
-									.filter(Boolean)
-									.join(" · ");
-								const nextTask = nextByCase.get(item.id);
-								const nextTaskLabel = nextTask?.title || (item.stage === "D8" ? "已结案" : "暂无待办");
-								const nextTaskStatus = nextTask
-									? nextTask.overdue
-										? "已逾期"
-										: nextTask.kind === "evidence"
-											? "待补证据"
-											: taskMatches(nextTask, "verification")
-												? "待验证"
-												: nextTask.status === "doing"
-													? "进行中"
-													: "待开始"
-									: item.stage === "D8"
-										? "已结案"
-										: "暂无待办";
-								const dueLabel = nextTask
-									? nextTask.dueTime === null
-										? "未设期限"
-										: formatDate(nextTask.due, { month: "2-digit", day: "2-digit" })
-									: "—";
-								return `<tr data-action="open-case" data-id="${e(item.id)}" tabindex="0"><td><strong>${e(item.title || "未命名案件")}</strong><small>${e(item.number || "未编号")}</small><small class="case-updated">更新 ${e(formatDate(item.updatedAt, { month: "2-digit", day: "2-digit" }))}</small></td><td>${e(item.customer || "未填写")}</td><td><strong>${e(item.part || "未填写")}</strong><small>${e(batchQuantity || "批次未记录")}</small></td><td><span class="status-tag">${e(item.stage || "D1")}</span><small>${e(stageName(item.stage || "D1"))}</small></td><td><span class="severity-tag ${e(item.severity || "major")}">${({ critical: "严重", major: "主要", minor: "一般" })[item.severity] || "主要"}</span></td><td><span class="evidence-meter ${evidencePercent === 100 ? "is-complete" : ""}"><i style="width:${evidencePercent}%"></i></span><span class="evidence-percent">${evidencePercent}%</span></td><td>${e(item.owner || "未分配")}</td><td class="case-next-task"><strong>${e(nextTaskLabel)}</strong><small>${e(nextTaskStatus)}${nextTask?.owner ? ` · ${e(nextTask.owner)}` : ""}</small></td><td class="case-task-due ${nextTask?.overdue ? "is-overdue" : ""}">${e(dueLabel)}</td></tr>`;
-							})
-							.join("")}</tbody></table></div>`
-					: '<div class="empty">当前条件下没有案件。调整筛选条件或新建案件。</div>'
-			}
-			${
-				visible.length
-					? `<footer class="table-foot"><span>共 ${visible.length} 条案件</span><div class="pagination"><button class="page-btn" type="button" data-action="page" data-page="${page - 1}"${page <= 1 ? " disabled" : ""} aria-label="上一页">‹</button>${Array.from(
-							{ length: totalPages },
-							(_, index) =>
-								`<button class="page-btn ${index + 1 === page ? "is-current" : ""}" type="button" data-action="page" data-page="${index + 1}"${index + 1 === page ? ' aria-current="page"' : ""}>${index + 1}</button>`,
-						).join(
-							"",
-						)}<button class="page-btn" type="button" data-action="page" data-page="${page + 1}"${page >= totalPages ? " disabled" : ""} aria-label="下一页">›</button><label class="page-size"><span>每页</span><select data-filter="page-size">${[10, 20, 50].map((size) => `<option value="${size}"${state.pageSize === size ? " selected" : ""}>${size}</option>`).join("")}</select><span>条</span></label></div></footer>`
-					: ""
-			}
+		<header class="dashboard-heading pcb-page-bar">
+			<h1 class="pcb-page-title">客诉案件工作台</h1>
+			<div class="dashboard-actions">
+				<label class="dashboard-search">${icon("search", 16)}<input name="query" type="text" inputmode="search" aria-label="搜索案件" placeholder="搜索案件号 / 客户 / 料号" value="${e(state.query)}" data-filter="query"></label>
+				<button class="btn pcb-primary-action dashboard-new-case" type="button" data-action="new-case">${icon("plus", 16)} 新建案件</button>
+			</div>
+		</header>
+		<div class="dashboard-columns">
+			<section class="dashboard-section case-table-section" aria-label="案件队列">
+				<div class="case-list-head">
+					<div class="dashboard-queue-filters" role="group" aria-label="案件筛选">${queueFilters.map(renderFilter).join("")}</div>
+					<label class="dashboard-filter">
+						<span class="visually-hidden">按严重度筛选</span>
+						<select data-filter="severity">
+							<option value="">全部严重度</option>
+							${[
+								["critical", "严重"],
+								["major", "主要"],
+								["minor", "一般"],
+							]
+								.map(
+									([value, label]) =>
+										`<option value="${value}"${state.severity === value ? " selected" : ""}>${label}</option>`,
+								)
+								.join("")}
+						</select>
+					</label>
+				</div>
+				${taskMode ? `<h2 class="queue-task-heading">${priorityFilters.find((entry) => entry.value === filter).label}待办</h2>` : ""}
+				${
+					rows.length
+						? `<table class="data-table case-table" role="table">
+					<colgroup><col class="queue-defect-col"><col class="queue-stage-col"><col class="queue-owner-col"><col><col class="queue-task-owner-col"><col class="queue-due-col"></colgroup>
+					<thead role="rowgroup"><tr role="row">
+						<th role="columnheader" scope="col">缺陷</th><th role="columnheader" scope="col">当前阶段</th><th role="columnheader" scope="col">案件负责人</th>
+						<th role="columnheader" scope="col">${taskMode ? "待办事项" : "下一步"}</th><th role="columnheader" scope="col">待办责任人</th><th role="columnheader" scope="col">待办期限</th>
+					</tr></thead>
+					<tbody role="rowgroup">${paged.map(({ item, task }) => renderQueueRow(item, task)).join("")}</tbody>
+				</table>`
+						: '<div class="empty">当前筛选无结果</div>'
+				}
+				${
+					rows.length
+						? `<footer class="table-foot"><span>共 ${rows.length} 条${taskMode ? "待办" : "案件"}</span><div class="pagination"><button class="page-btn" type="button" data-action="page" data-page="${page - 1}"${page <= 1 ? " disabled" : ""} aria-label="上一页">‹</button>${Array.from(
+								{ length: totalPages },
+								(_, index) =>
+									`<button class="page-btn ${index + 1 === page ? "is-current" : ""}" type="button" data-action="page" data-page="${index + 1}"${index + 1 === page ? ' aria-current="page"' : ""}>${index + 1}</button>`,
+							).join(
+								"",
+							)}<button class="page-btn" type="button" data-action="page" data-page="${page + 1}"${page >= totalPages ? " disabled" : ""} aria-label="下一页">›</button><label class="page-size"><span>每页</span><select data-filter="page-size">${[10, 20, 50].map((size) => `<option value="${size}"${state.pageSize === size ? " selected" : ""}>${size}</option>`).join("")}</select><span>条</span></label></div></footer>`
+						: ""
+				}
 			</section>
-		</div><aside class="dashboard-rail">
-			<section class="dashboard-section rail-panel"><div class="rail-heading"><h2>优先待办<span class="rail-count">${tasks.length}</span></h2><details class="rail-more"><summary aria-label="待办更多操作">${icon("more", 16)}</summary><div class="rail-more-menu"><button type="button" data-action="refresh">刷新数据</button></div></details></div>${tasks.length ? `<ul class="task-list">${tasks.map((task) => `<li><button type="button" data-action="open-case" data-id="${e(task.item.id)}" data-view="${task.view}"><span class="task-check ${task.tone}" aria-hidden="true"></span><span class="task-copy"><strong>${e(task.title)}</strong><small class="task-case">${e(caseSummary(task.item))}</small><span class="task-meta"><span class="priority-tag priority-${task.tone === "danger" ? "high" : task.tone === "warning" ? "medium" : "low"}">${e(task.priority)}</span>${task.owner ? `<span>${e(task.owner)}</span>` : ""}<time>${e(task.when)}</time></span></span></button></li>`).join("")}</ul>` : '<p class="rail-empty">暂无待处理事项</p>'}</section>
-			<section class="dashboard-section rail-panel agent-panel"><div class="rail-heading"><h2>Agent 动态<span class="rail-count">${agentActions.length}</span></h2><details class="rail-more"><summary aria-label="Agent 动态更多操作">${icon("more", 16)}</summary><div class="rail-more-menu"><button type="button" data-action="refresh">刷新数据</button></div></details></div>${agentActions.length ? `<ul class="agent-list">${agentActions.map(({ item, activity }) => `<li><button type="button" class="agent-item" data-action="open-case" data-id="${e(item.id)}"><span class="agent-file" aria-hidden="true">${icon("file", 16)}</span><span class="agent-copy"><strong>${e(activity.text)}</strong><small>${e(item.number)} · ${e(formatDate(activity.at, { month: "2-digit", day: "2-digit" }))}</small></span></button></li>`).join("")}</ul><button type="button" class="rail-link" data-action="open-case" data-id="${e(agentActions[0].item.id)}" data-view="dashboard">查看案件动态 ${icon("arrow", 13)}</button>` : '<p class="rail-empty">暂无 Agent 动态</p>'}</section>
-		</aside></div>
-
+			<aside class="dashboard-rail">
+				<section class="dashboard-section rail-panel priority-panel">
+					<div class="rail-heading"><h2>优先待办</h2><button type="button" class="rail-refresh" data-action="refresh">刷新</button></div>
+					<div class="priority-filters" role="group" aria-label="按待办期限筛选">${priorityFilters.map(renderFilter).join("")}</div>
+				</section>
+				${agentActions.length ? `<section class="dashboard-section rail-panel agent-panel"><div class="rail-heading"><h2>Agent 动态<span class="rail-count">${agentActions.length}</span></h2><details class="rail-more"><summary aria-label="Agent 动态更多操作">${icon("more", 16)}</summary><div class="rail-more-menu"><button type="button" data-action="refresh">刷新数据</button></div></details></div><ul class="agent-list">${agentActions.map(({ item, activity }) => `<li><button type="button" class="agent-item" data-action="open-case" data-id="${e(item.id)}"><span class="agent-file" aria-hidden="true">${icon("file", 16)}</span><span class="agent-copy"><strong>${e(activity.text)}</strong><small>${e(item.number)} · ${e(formatDate(activity.at, { month: "2-digit", day: "2-digit" }))}</small></span></button></li>`).join("")}</ul><button type="button" class="rail-link" data-action="open-case" data-id="${e(agentActions[0].item.id)}" data-view="dashboard">查看案件动态 ${icon("arrow", 13)}</button></section>` : ""}
+			</aside>
+		</div>
 	</section>`;
 }
 
@@ -1852,7 +1928,7 @@ root.addEventListener("input", (event) => {
 		next.setSelectionRange(start, start);
 		return;
 	}
-	if (event.target.dataset.filter !== "query") return;
+	if (event.target.dataset.filter !== "query" || event.isComposing) return;
 	const start = event.target.selectionStart;
 	state.query = event.target.value;
 	state.page = 1;
@@ -1860,6 +1936,11 @@ root.addEventListener("input", (event) => {
 	const next = root.querySelector('[data-filter="query"]');
 	next.focus();
 	next.setSelectionRange(start, start);
+});
+root.addEventListener("compositionend", (event) => {
+	if (event.target.dataset.filter === "query" && event.target.value !== state.query) {
+		event.target.dispatchEvent(new Event("input", { bubbles: true }));
+	}
 });
 root.addEventListener("change", (event) => {
 	if (event.target.dataset.filter === "knowledge-status") {
@@ -1919,8 +2000,10 @@ root.addEventListener("click", async (event) => {
 	const { action, id } = actionNode.dataset;
 	try {
 		if (action === "new-case") return openNewCase();
+		// 链接支持浏览器原生导航，点击案件行其余区域仍沿用站内打开逻辑。
+		if (event.target.closest(".queue-case-link, .queue-task-link")) return;
 		if (action === "queue-filter") {
-			state.queueFilter = actionNode.dataset.filter || "";
+			state.dashboardQueueFilter = actionNode.dataset.filter || "";
 			state.page = 1;
 			renderDashboard();
 			root.querySelector('[data-action="queue-filter"][aria-pressed="true"]')?.focus();

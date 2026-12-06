@@ -176,7 +176,7 @@ async function loadCaseContext(caseId, generation = state.viewGeneration) {
 		const record = await api.getCase(caseId);
 		if (generation !== state.viewGeneration) return;
 		state.caseRecord = record;
-		caseContextName.textContent = `当前案件 · ${record.title}`;
+		caseContextName.textContent = `${record.customer || "未填写客户"} · ${record.title || "未命名案件"}`;
 	} catch {
 		if (generation === state.viewGeneration) caseContextName.textContent = "案件无法打开。请返回工作台核对案件。";
 	}
@@ -344,7 +344,7 @@ function resizeUserInput() {
 function updateChatBottomPadding() {
 	if (!composerRegion) return;
 	const reservedHeight = Math.ceil(composerRegion.offsetHeight) + 12;
-	chatBox.style.paddingBottom = `${reservedHeight}px`;
+	chatBox.style.setProperty("--chat-composer-space", `${reservedHeight}px`);
 	if (state.isFollowing) scrollToLatest();
 }
 

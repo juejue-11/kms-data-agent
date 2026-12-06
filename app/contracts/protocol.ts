@@ -3,13 +3,15 @@ export type RequestStatus = "accepted" | "running" | "succeeded" | "failed" | "c
 /** 仅返回工具实际取得的定位信息，缺失的页码和链接不补造。 */
 export interface Source {
 	evidenceId: string;
-	sourceType: "knowledge_base" | "local" | "web";
+	sourceType: "knowledge_base" | "local" | "web" | "case";
 	title: string;
 	text?: string;
+	location?: string;
 	documentId?: string;
 	chunkId?: string;
 	page?: number;
 	url?: string;
+	caseEvidenceId?: string;
 }
 /** 请求查询和最终事件使用相同结构；取消或中断时 reply 可能只是部分文本。 */
 export interface RequestResult {

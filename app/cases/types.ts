@@ -16,6 +16,7 @@ export interface CaseEvidence {
 	date: string;
 	excerpt: string;
 	attachmentId?: string;
+	status?: "pending" | "confirmed" | "rejected";
 	[key: string]: unknown;
 }
 
@@ -28,6 +29,11 @@ export interface CaseHypothesis {
 	status: HypothesisStatus;
 	supportIds: string[];
 	counterIds: string[];
+	createdAt?: string;
+	sourceSessionId?: string;
+	sourceRequestId?: string;
+	sourceCaseId?: string;
+	sourceEvidenceIds?: string[];
 	[key: string]: unknown;
 }
 
@@ -67,6 +73,7 @@ export interface CaseReport {
 	createdAt: string;
 	sections: CaseReportSection[];
 	sources: CaseReportSource[];
+	internalNotes?: string[];
 	exports?: CaseReportExport[];
 	caseSnapshot?: Record<string, unknown>;
 	[key: string]: unknown;

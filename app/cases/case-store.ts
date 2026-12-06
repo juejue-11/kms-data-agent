@@ -471,6 +471,21 @@ export class CaseStore {
 	get(ownerId: string, caseId: string): ComplaintCase {
 		return this.read(ownerId, caseId);
 	}
+	// 以来源会话和请求做幂等键保存待验证假设，保留案件中的其它字段和用户新增资料。
+	saveHypothesis(ownerId: string, caseId: string, hypothesis: CaseHypothesis): CaseHypothesis {
+		const current = this.read(ownerId, caseId);
+		const existing = current.hypotheses.find(
+			(item) =>
+				item.sourceSessionId === hypothesis.sourceSessionId && item.sourceRequestId === hypothesis.sourceRequestId,
+		);
+		if (existing) return existing;
+		const next = validateHypothesis(hypothesis, current.hypotheses.length);
+		current.hypotheses = [...current.hypotheses, next];
+		current.updatedAt = new Date().toISOString();
+		this.addActivity(current, `已从聊天助手保存待验证假设：${next.title}`);
+		this.write(ownerId, current);
+		return next;
+	}
 	ensureInitialCases(ownerId: string, sourceDir: string): ComplaintCase[] {
 		const existing = this.list(ownerId);
 		for (const seed of initialCases) {

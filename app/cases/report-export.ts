@@ -1,8 +1,10 @@
-import { existsSync } from "node:fs";
-import PDFDocument from "pdfkit";
+import { readFileSync } from "node:fs";
+import type { Browser } from "playwright";
+import { chromium } from "playwright";
 import PptxGenJS from "pptxgenjs";
+import { reportPaper } from "../../web-ui/cases/js/panels.js";
 import { AppError } from "../contracts/protocol.ts";
-import type { CaseReport } from "./types.ts";
+import type { CaseReport, ComplaintCase } from "./types.ts";
 
 interface ExportSlide {
 	background: { color: string };
@@ -22,16 +24,43 @@ interface ExportPresentation {
 	write(options: { outputType: "nodebuffer" }): Promise<Uint8Array>;
 }
 
-function chineseFontPath(): string {
-	const candidates = [
-		process.env.PCB_REPORT_FONT,
-		"C:/Windows/Fonts/simhei.ttf",
-		"/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf",
-		"/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-	].filter((path): path is string => Boolean(path));
-	const path = candidates.find((candidate) => existsSync(candidate) && !candidate.endsWith(".ttc"));
-	if (!path) throw new AppError("REPORT_FONT_UNAVAILABLE", 503, "未找到可用于中文 PDF 的字体");
-	return path;
+const reportStyles = [
+	readFileSync(new URL("../../web-ui/cases/cases.css", import.meta.url), "utf8"),
+	readFileSync(new URL("../../web-ui/cases/panels.css", import.meta.url), "utf8"),
+].join("\n");
+// 服务内复用浏览器实例，避免每次预览和导出都重新启动 Edge。
+let reportBrowserPromise: Promise<Browser> | undefined;
+
+function getReportBrowser(): Promise<Browser> {
+	if (!reportBrowserPromise) {
+		let launching: Promise<Browser>;
+		const channel = process.env.PCB_REPORT_BROWSER_CHANNEL || (process.platform === "win32" ? "msedge" : undefined);
+		const browserPath = process.env.PCB_REPORT_BROWSER;
+		launching = chromium
+			.launch({
+				headless: true,
+				...(browserPath ? { executablePath: browserPath } : channel ? { channel } : {}),
+			})
+			.then((browser) => {
+				browser.on("disconnected", () => {
+					if (reportBrowserPromise === launching) reportBrowserPromise = undefined;
+				});
+				return browser;
+			})
+			.catch(() => {
+				if (reportBrowserPromise === launching) reportBrowserPromise = undefined;
+				throw new AppError("REPORT_BROWSER_UNAVAILABLE", 503, "PDF 导出暂不可用，请检查系统浏览器配置后重试");
+			});
+		reportBrowserPromise = launching;
+	}
+	return reportBrowserPromise;
+}
+
+export async function closeReportBrowser(): Promise<void> {
+	const browserPromise = reportBrowserPromise;
+	reportBrowserPromise = undefined;
+	const browser = await browserPromise?.catch(() => undefined);
+	await browser?.close();
 }
 
 function snapshotLine(report: CaseReport): string {
@@ -41,53 +70,37 @@ function snapshotLine(report: CaseReport): string {
 		.join("  |  ");
 }
 
-export function createPdfReport(report: CaseReport): Promise<Buffer> {
-	return new Promise((resolve, reject) => {
-		try {
-			const document = new PDFDocument({ size: "A4", margin: 52, bufferPages: true });
-			document.font(chineseFontPath());
-			const chunks: Buffer[] = [];
-			document.on("data", (chunk: Buffer) => chunks.push(chunk));
-			document.on("end", () => resolve(Buffer.concat(chunks)));
-			document.on("error", reject);
-			document.fontSize(20).fillColor("#173548").text(report.title, { width: 490 });
-			document
-				.moveDown(0.5)
-				.fontSize(9)
-				.fillColor("#5c6f7c")
-				.text(snapshotLine(report) || "案件资料");
-			document
-				.moveDown(0.35)
-				.fontSize(9)
-				.text(`生成时间：${new Date(report.createdAt).toLocaleString("zh-CN")}`);
-			for (const section of report.sections) {
-				document.moveDown(1).fontSize(13).fillColor("#207a79").text(section.title);
-				document
-					.moveDown(0.25)
-					.fontSize(10)
-					.fillColor("#213342")
-					.text(section.text || "未填写", {
-						width: 490,
-						lineGap: 4,
-					});
-			}
-			document.moveDown(1).fontSize(13).fillColor("#207a79").text("引用证据");
-			if (report.sources.length) {
-				for (const source of report.sources) {
-					document
-						.moveDown(0.3)
-						.fontSize(9)
-						.fillColor("#213342")
-						.text(`${source.title}  ${source.source}  ${source.location}`);
-				}
-			} else {
-				document.moveDown(0.3).fontSize(9).fillColor("#5c6f7c").text("无已确认引用证据");
-			}
-			document.end();
-		} catch (error) {
-			reject(error);
+// PDF 使用页面现有报告模板和样式，避免预览与下载各自维护一份结构。
+function reportHtml(report: CaseReport, record: ComplaintCase, hideInternal: boolean): string {
+	return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${reportStyles}</style><style>
+		@page { size: A4; margin: 12mm; }
+		:root { color-scheme: light; }
+		html, body { margin: 0; background: #fff; color: #213342; font-family: "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+		.report-paper { width: 100%; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+		.paper-facts, .paper-grid-2, .paper-block, .paper-flow-row { break-inside: avoid-page; }
+		@media print {
+			body { width: auto; }
+			.paper-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+			.paper-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 		}
-	});
+	</style></head><body>${reportPaper(record, report, { hideInternal })}</body></html>`;
+}
+
+export async function createPdfReport(
+	report: CaseReport,
+	record: ComplaintCase,
+	options: { hideInternal?: boolean } = {},
+): Promise<Buffer> {
+	const browser = await getReportBrowser();
+	const page = await browser.newPage();
+	try {
+		await page.setContent(reportHtml(report, record, options.hideInternal ?? false), { waitUntil: "load" });
+		await page.waitForFunction("document.fonts.status === 'loaded'");
+		const bytes = await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true });
+		return Buffer.from(bytes);
+	} finally {
+		await page.close();
+	}
 }
 
 export async function createPptxReport(report: CaseReport): Promise<Buffer> {
