@@ -11,15 +11,20 @@
 </head>
 <body class="cases-app">
 	<header class="pcb-module-bar">
-		<div class="pcb-module-brand"><span class="pcb-module-mark" aria-hidden="true">MK</span>满坤质量中枢</div>
+		<div class="pcb-module-brand"><span class="pcb-module-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 16h5l4-8h3M7 8h4m5 8h2"/><circle cx="6" cy="16" r="1.4"/><circle cx="18" cy="8" r="1.4"/><circle cx="7" cy="8" r="1.4"/><circle cx="18" cy="16" r="1.4"/></svg></span>满坤质量中枢</div>
 		<nav class="pcb-module-nav" aria-label="产品导航">
 			<a href="/" data-pcb-module="chat">质量助手</a>
 			<a href="/cases" data-pcb-module="cases" aria-current="page">客诉工作台</a>
 		</nav>
 	</header>
 	<div class="case-shell">
-		<aside class="case-sidebar" aria-label="主导航">
-			<nav class="case-nav" aria-label="工作空间">
+		<aside id="case-sidebar" class="case-sidebar pcb-workspace-sidebar" aria-label="客诉工作区">
+			<div class="pcb-sidebar-heading">
+				<strong>客诉工作区</strong>
+				<button type="button" id="case-workspace-close" class="pcb-sidebar-trigger case-workspace-close" aria-label="收起工作区导航"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+			</div>
+			<button type="button" id="sidebar-new-case" class="btn pcb-primary-action pcb-sidebar-create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新建案件</button>
+			<nav id="case-workspace-nav" class="case-nav" aria-label="工作空间">
 				<a class="case-nav-item" data-view="dashboard" data-icon="activity" href="/cases"><span class="nav-icon" aria-hidden="true"></span>全部案件</a>
 				<a class="case-nav-item" data-view="evidence" data-icon="fileCheck" href="/cases?view=evidence"><span class="nav-icon" aria-hidden="true"></span>资料与证据</a>
 				<a class="case-nav-item" data-view="analysis" data-icon="target" href="/cases?view=analysis"><span class="nav-icon" aria-hidden="true"></span>根因分析</a>
@@ -29,8 +34,10 @@
 				<a class="case-nav-item" data-view="knowledge" data-icon="checkCircle" href="/cases?view=knowledge"><span class="nav-icon" aria-hidden="true"></span>知识审核</a>
 			</nav>
 		</aside>
+		<button type="button" id="case-workspace-backdrop" class="case-workspace-backdrop" aria-label="收起工作区导航" tabindex="-1" hidden></button>
 		<main class="case-main">
-			<header class="case-topbar"><nav class="case-breadcrumb" aria-label="当前位置"><a id="case-breadcrumb-root" href="/cases">全部案件</a><span id="case-breadcrumb-sep" aria-hidden="true">/</span><strong id="case-breadcrumb-current" aria-current="page">全部案件</strong></nav></header>
+			<button type="button" id="case-workspace-toggle" class="pcb-sidebar-trigger case-workspace-toggle" aria-controls="case-sidebar" aria-expanded="false" aria-label="展开工作区导航" title="展开工作区导航"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m6-11-3 3 3 3"/></svg></button>
+			<header class="case-topbar pcb-page-bar"><nav class="case-breadcrumb" aria-label="当前位置"><a id="case-breadcrumb-root" href="/cases">全部案件</a><span id="case-breadcrumb-sep" aria-hidden="true">/</span><strong id="case-breadcrumb-current" aria-current="page">全部案件</strong></nav></header>
 			<div id="case-app" aria-live="polite"><div class="case-loading" role="status">正在载入案件…</div></div>
 			<div id="case-toast" class="case-toast" role="status" aria-live="polite" hidden></div>
 		</main>

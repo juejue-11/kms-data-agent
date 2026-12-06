@@ -7,33 +7,33 @@
 }
 
 :root {
-    /* 对齐 MK 质量中枢：深海蓝侧栏、冷灰白画布、科技蓝主操作，琥珀仅作品牌与选中指示。 */
+    /* 画布和控件沿用满坤工作区的共用样式。 */
     --navy-950: #0b1526;
     --navy-900: #0f1b2d;
     --navy-850: #111c30;
     --navy-800: #1b2a41;
     --navy-700: #0066ff;
-    --bg: #f4f7fa;
-    --surface: #ffffff;
+    --bg: var(--pcb-canvas);
+    --surface: var(--pcb-surface);
     --surface-soft: #f8fafc;
-    --line: #e6ecf3;
+    --line: var(--pcb-line);
     --line-strong: #d5dfea;
-    --text: #334155;
-    --text-muted: #5a6577;
+    --text: var(--pcb-ink);
+    --text-muted: var(--pcb-muted);
     --text-faint: #7c889b;
     --text-soft: #8a99b5;
     --success: #10b981;
     --warning: #d97706;
     --danger: #dc2626;
-    --font-sans: "Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+    --font-sans: var(--pcb-font-sans);
     --font-mono: ui-monospace, "Cascadia Code", "Source Code Pro", Consolas, "Courier New", monospace;
-    --sidebar-width: 284px;
-    --sidebar-collapsed-width: 76px;
-    --sidebar-bg: #111c30;
-    --sidebar-active: rgba(23, 60, 112, 0.55);
-    --brand-blue: #0066ff;
-    --brand-blue-hover: #0052cc;
-    --brand-blue-soft: #eaf2ff;
+    --sidebar-width: var(--pcb-sidebar-width);
+    --sidebar-collapsed-width: var(--pcb-sidebar-compact);
+    --sidebar-bg: var(--pcb-sidebar-surface);
+    --sidebar-active: var(--pcb-selected);
+    --brand-blue: var(--pcb-action);
+    --brand-blue-hover: var(--pcb-action-hover);
+    --brand-blue-soft: var(--pcb-selected);
     --amber: #f59e0b;
     --amber-bright: #fbbf24;
     --content-width: 960px;
@@ -98,7 +98,7 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 [tabindex]:focus-visible {
-    outline: 2px solid var(--brand-blue);
+    outline: 2px solid var(--pcb-focus);
     outline-offset: 3px;
 }
 
@@ -112,7 +112,7 @@ select:focus-visible,
     background: var(--bg);
 }
 
-/* ===== 深海军蓝侧栏 ===== */
+/* ===== 会话侧栏 ===== */
 
 .sidebar {
     position: relative;
@@ -122,21 +122,11 @@ select:focus-visible,
     min-width: var(--sidebar-width);
     height: 100%;
     flex-direction: column;
-    padding: 22px 16px 18px;
+    padding: var(--pcb-sidebar-padding);
     overflow: visible;
-    border-right: 1px solid rgba(148, 163, 184, 0.12);
-    color: #f7fbfd;
+    color: var(--pcb-ink);
     background: var(--sidebar-bg);
     transition: width 180ms ease, min-width 180ms ease, transform 180ms ease;
-}
-
-.brand {
-    display: flex;
-    min-height: 44px;
-    align-items: center;
-    justify-content: space-between;
-    gap: 11px;
-    padding: 0 6px 16px;
 }
 
 .brand-text {
@@ -147,10 +137,9 @@ select:focus-visible,
 
 .brand-name {
     overflow: hidden;
-    color: #ffffff;
-    font-size: 15.5px;
+    color: var(--pcb-ink);
+    font-size: 14px;
     font-weight: 650;
-    letter-spacing: 0.03em;
     text-overflow: ellipsis;
 }
 
@@ -165,7 +154,7 @@ select:focus-visible,
     padding: 0;
     border: 1px solid transparent;
     border-radius: 8px;
-    color: rgba(242, 249, 252, 0.7);
+    color: var(--pcb-muted);
     background: transparent;
     line-height: 1;
     transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
@@ -177,8 +166,8 @@ select:focus-visible,
 
 .icon-button:hover,
 .sidebar-toggle:hover {
-    color: #93c5fd;
-    background: rgba(255, 255, 255, 0.08);
+    color: var(--pcb-action);
+    background: var(--pcb-selected);
 }
 
 .icon-button:focus-visible,
@@ -192,8 +181,6 @@ select:focus-visible,
 .sidebar-toggle svg,
 .capability svg,
 .composer-tool svg,
-.suggestion-icon svg,
-.suggestion-arrow,
 #send-btn svg {
     fill: none;
     stroke: currentColor;
@@ -232,7 +219,7 @@ select:focus-visible,
     gap: 10px;
     padding: 10px 13px;
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: var(--pcb-control-radius);
     font-size: 13px;
     line-height: 1.2;
     text-align: left;
@@ -247,27 +234,6 @@ select:focus-visible,
     flex: 0 0 18px;
 }
 
-/* 次级入口：深石板蓝半透明底 + 科技蓝细边框，与下方主按钮形成明确层级。 */
-/* 外链箭头靠右，提示该入口会跳转到质量中枢工作台。 */
-/* 唯一主操作：科技蓝渐变 + 柔光投影，保持全侧栏最高视觉权重。 */
-.nav-button-primary {
-    border-color: rgba(0, 102, 255, 0.7);
-    color: #ffffff;
-    background: linear-gradient(135deg, #0066ff 0%, #0052cc 100%);
-    box-shadow: 0 8px 18px rgba(0, 102, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-    font-weight: 650;
-}
-
-.nav-button-primary:hover {
-    border-color: #1a75ff;
-    background: linear-gradient(135deg, #1a75ff 0%, #0057d9 100%);
-    box-shadow: 0 10px 24px rgba(0, 102, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-}
-
-.nav-button-primary:active {
-    box-shadow: 0 4px 12px rgba(0, 102, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-}
-
 .nav-button:active {
     transform: translateY(1px);
 }
@@ -278,19 +244,18 @@ select:focus-visible,
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin: 24px 2px 8px;
+    margin: 16px 0 6px;
     padding: 0 8px;
-    color: #8a99b5;
-    font-size: 10.5px;
+    color: var(--pcb-muted);
+    font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.1em;
 }
 
 .session-heading .icon-button {
     width: 26px;
     height: 26px;
     flex-basis: 26px;
-    color: #8a99b5;
+    color: var(--pcb-muted);
     font-size: 14px;
 }
 
@@ -325,7 +290,7 @@ select:focus-visible,
 
 .session-group-heading {
     margin: 4px 8px 5px;
-    color: #7f8ea6;
+    color: var(--pcb-muted);
     font-size: 10.5px;
     font-weight: 600;
     letter-spacing: 0.08em;
@@ -335,55 +300,37 @@ select:focus-visible,
     position: relative;
     display: flex;
     width: 100%;
-    min-height: 54px;
+    min-height: var(--pcb-sidebar-row);
     align-items: stretch;
     gap: 2px;
-    border-radius: 10px;
-    color: rgba(226, 232, 240, 0.72);
+    border-radius: var(--pcb-control-radius);
+    color: var(--pcb-muted);
     background: transparent;
     text-align: left;
     transition: color 140ms ease, background 140ms ease;
 }
 
-.session-item::before {
-    position: absolute;
-    top: 10px;
-    bottom: 10px;
-    left: 2px;
-    width: 3px;
-    border-radius: 2px;
-    background: linear-gradient(180deg, #fbbf24, #f59e0b);
-    box-shadow: 0 0 8px rgba(245, 158, 11, 0.45);
-    content: "";
-    opacity: 0;
-}
-
 .session-item:hover,
 .session-item:focus-within {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.06);
+    color: var(--pcb-ink);
+    background: #e9eff1;
 }
 
 .session-item.active {
-    color: #ffffff;
+    color: var(--pcb-action);
     background: var(--sidebar-active);
-    box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.18);
-}
-
-.session-item.active::before {
-    opacity: 1;
 }
 
 .session-item-main {
     display: flex;
     min-width: 0;
-    min-height: 54px;
+    min-height: var(--pcb-sidebar-row);
     flex: 1;
     flex-direction: column;
     justify-content: center;
     gap: 5px;
     padding: 9px 7px 9px 14px;
-    border-radius: 10px;
+    border-radius: var(--pcb-control-radius);
     color: inherit;
     background: transparent;
     font-size: 12px;
@@ -407,7 +354,7 @@ select:focus-visible,
 .session-item-meta {
     display: block;
     overflow: hidden;
-    color: #8a99b5;
+    color: var(--pcb-muted);
     font-size: 11px;
     letter-spacing: 0.01em;
     text-overflow: ellipsis;
@@ -417,7 +364,7 @@ select:focus-visible,
 /* 后台仍在生成回答的会话标记，与时间并列显示。 */
 .session-item-running {
     margin-left: 6px;
-    color: #93c5fd;
+    color: var(--pcb-action);
     font-weight: 600;
 }
 
@@ -427,20 +374,8 @@ select:focus-visible,
     height: 5px;
     margin-right: 4px;
     border-radius: 50%;
-    background: #93c5fd;
+    background: var(--pcb-action);
     content: "";
-    animation: session-running-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes session-running-pulse {
-    0%,
-    100% {
-        opacity: 0.35;
-    }
-
-    50% {
-        opacity: 1;
-    }
 }
 
 .session-item-actions {
@@ -458,7 +393,7 @@ select:focus-visible,
     justify-content: center;
     padding: 0;
     border-radius: 7px;
-    color: #8a99b5;
+    color: var(--pcb-muted);
     background: transparent;
     font-size: 16px;
     letter-spacing: 0.08em;
@@ -490,10 +425,10 @@ select:focus-visible,
     gap: 2px;
     padding: 5px;
     margin: 0;
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 9px;
-    background: var(--navy-850);
-    box-shadow: 0 12px 24px rgba(2, 6, 23, 0.32);
+    border: 1px solid var(--pcb-line);
+    border-radius: var(--pcb-control-radius);
+    background: var(--pcb-surface);
+    box-shadow: 0 8px 20px #15252e24;
 }
 
 .session-menu[hidden] {
@@ -505,7 +440,7 @@ select:focus-visible,
     width: 100%;
     padding: 7px 9px;
     border-radius: 6px;
-    color: rgba(241, 245, 249, 0.86);
+    color: var(--pcb-ink);
     background: transparent;
     font-size: 12px;
     text-align: left;
@@ -513,13 +448,13 @@ select:focus-visible,
 }
 
 .session-action:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.1);
+    color: var(--pcb-action);
+    background: var(--pcb-selected);
 }
 
 .session-delete-action:hover {
-    color: #fecaca;
-    background: rgba(220, 38, 38, 0.2);
+    color: var(--danger);
+    background: #fdf0f0;
 }
 
 .session-action:disabled {
@@ -528,7 +463,7 @@ select:focus-visible,
 
 .session-empty {
     padding: 9px 12px;
-    color: #8a99b5;
+    color: var(--pcb-muted);
     font-size: 12px;
     line-height: 1.6;
 }
@@ -539,17 +474,13 @@ select:focus-visible,
     border-top: 1px solid rgba(148, 163, 184, 0.12);
 }
 
-/* 连接状态收进微透明胶囊，避免底部文字散落在深色背景上。 */
+/* 服务状态放在侧栏底部，与会话操作分开。 */
 .status {
     display: flex;
     min-width: 0;
     align-items: center;
     gap: 10px;
     padding: 10px 12px;
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.045);
-    backdrop-filter: blur(6px);
 }
 
 .status-dot {
@@ -558,32 +489,15 @@ select:focus-visible,
     flex: 0 0 8px;
     border-radius: 50%;
     background: var(--success);
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14), 0 0 10px rgba(16, 185, 129, 0.55);
-    animation: status-breathe 2.6s ease-in-out infinite;
 }
 
 .status-dot[data-state="offline"] {
     background: var(--danger);
-    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.17), 0 0 10px rgba(220, 38, 38, 0.4);
     animation: none;
 }
 
 .status-dot[data-state="checking"] {
     background: var(--brand-blue);
-    box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.17), 0 0 10px rgba(0, 102, 255, 0.45);
-}
-
-@keyframes status-breathe {
-    0%,
-    100% {
-        opacity: 1;
-        transform: scale(1);
-    }
-
-    50% {
-        opacity: 0.62;
-        transform: scale(0.86);
-    }
 }
 
 .status-text {
@@ -592,7 +506,7 @@ select:focus-visible,
 
 .status-title {
     overflow: hidden;
-    color: #e6edf7;
+    color: var(--pcb-ink);
     font-size: 12.5px;
     font-weight: 550;
     text-overflow: ellipsis;
@@ -602,7 +516,7 @@ select:focus-visible,
 .status-desc {
     margin-top: 3px;
     overflow: hidden;
-    color: #8a99b5;
+    color: var(--pcb-muted);
     font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -677,14 +591,12 @@ select:focus-visible,
 
 .topbar {
     display: flex;
-    min-height: 68px;
     align-items: center;
     justify-content: space-between;
     gap: 20px;
-    padding: 12px clamp(22px, 3vw, 42px);
+    padding: 12px var(--pcb-page-gutter);
     border-bottom: 1px solid var(--line);
-    background: rgba(255, 255, 255, 0.86);
-    backdrop-filter: blur(12px);
+    background: var(--surface);
 }
 
 .topbar-leading {
@@ -702,13 +614,12 @@ select:focus-visible,
     color: var(--navy-900);
     background: var(--surface);
     border-color: var(--line);
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
 #sidebar-expand-btn:hover {
     color: var(--brand-blue);
-    border-color: #bfdbfe;
-    background: #eff6ff;
+    border-color: var(--pcb-line);
+    background: var(--pcb-selected);
 }
 
 .topbar-title-block {
@@ -717,11 +628,6 @@ select:focus-visible,
 
 .topbar-title {
     overflow: hidden;
-    color: var(--navy-950);
-    font-size: 18px;
-    font-weight: 700;
-    letter-spacing: 0.01em;
-    line-height: 1.25;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -742,17 +648,17 @@ select:focus-visible,
     color: var(--danger);
 }
 
-/* 知识库状态药丸：淡蓝底 + 蓝边框 + 状态圆点，和白色顶栏形成清晰层级。 */
+/* 检索状态沿用工作台的中性底色与语义色。 */
 .knowledge-status {
     display: inline-flex;
     min-width: 0;
     align-items: center;
     gap: 8px;
     padding: 6px 11px;
-    border: 1px solid #d7e5fb;
-    border-radius: 999px;
-    color: #3b6aa8;
-    background: #f2f7ff;
+    border: 1px solid var(--pcb-line);
+    border-radius: var(--pcb-control-radius);
+    color: var(--pcb-muted);
+    background: var(--pcb-canvas);
     font-size: 11.5px;
     font-weight: 600;
     white-space: nowrap;
@@ -767,25 +673,13 @@ select:focus-visible,
 }
 
 .knowledge-status[data-state="connected"] {
-    border-color: #c7dcfa;
-    color: #1d4ed8;
-    background: #eef5ff;
+    border-color: #cbded7;
+    color: var(--pcb-action);
+    background: var(--pcb-selected);
 }
 
 .knowledge-status[data-state="connected"] .knowledge-status-dot {
     background: var(--brand-blue);
-    box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.12);
-}
-
-.knowledge-status[data-state="checking"] {
-    border-color: #d7e5fb;
-    color: #2563eb;
-    background: #eff6ff;
-}
-
-.knowledge-status[data-state="checking"] .knowledge-status-dot {
-    background: var(--brand-blue);
-    animation: status-breathe 1.6s ease-in-out infinite;
 }
 
 .knowledge-status[data-state="degraded"],
@@ -805,14 +699,16 @@ select:focus-visible,
 .chat-case-context {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 36px;
-    padding: 6px clamp(14px, 3vw, 28px);
-    border-bottom: 1px solid var(--line);
-    background: #edf3fa;
-    color: var(--navy-900);
-    font-size: 13px;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    min-width: 0;
+    min-height: 0;
+    margin-top: 3px;
+    padding: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.35;
 }
 
 .chat-case-context[hidden] {
@@ -828,6 +724,13 @@ select:focus-visible,
 
 .chat-case-context a {
     flex: 0 0 auto;
+    color: var(--brand-blue);
+    white-space: nowrap;
+}
+
+.chat-case-context span {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .save-case-hypothesis,
@@ -885,7 +788,6 @@ select:focus-visible,
     font-size: 13px;
 }
 
-/* 画布用极淡网格和顶部径向微光打破纯白，同时保持正文区域的阅读安静。 */
 .chat-box {
     display: flex;
     min-width: 0;
@@ -893,15 +795,11 @@ select:focus-visible,
     flex: 1;
     flex-direction: column;
     gap: 24px;
-    padding: clamp(24px, 4vh, 42px) clamp(18px, 4vw, 48px) 30px;
+    padding: clamp(24px, 4vh, 42px) clamp(18px, 4vw, 48px) var(--chat-composer-space, 132px);
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    background:
-        radial-gradient(1000px 380px at 50% -8%, rgba(0, 102, 255, 0.055), transparent 70%),
-        linear-gradient(rgba(15, 27, 45, 0.026) 1px, transparent 1px) 0 0 / 32px 32px,
-        linear-gradient(90deg, rgba(15, 27, 45, 0.026) 1px, transparent 1px) 0 0 / 32px 32px,
-        var(--bg);
+    background: var(--bg);
     scrollbar-color: var(--line-strong) transparent;
     scrollbar-width: thin;
 }
@@ -952,133 +850,197 @@ select:focus-visible,
     display: none !important;
 }
 
-/* ===== 欢迎工作区 ===== */
+/* 空会话使用同一内容轴，消息出现后恢复原来的对话布局。 */
+.main:has(.welcome) {
+    --content-width: 832px;
+}
+
+.chat-box:has(.welcome) {
+    padding-bottom: 16px;
+}
+
+.main:has(.welcome) .composer-region {
+    position: relative;
+    flex: 0 0 auto;
+    padding-bottom: clamp(20px, 13dvh, 120px);
+}
 
 .welcome {
-    padding: clamp(22px, 5vh, 55px) 0 16px;
+    flex: 0 0 auto;
+    margin-top: auto;
 }
 
-/* 芯片诊断图标：浅蓝渐变底 + 蓝色描边芯片，暗示 PCB 与智能诊断。 */
-.hero-mark {
+.welcome-intro {
     display: grid;
-    width: 56px;
-    height: 56px;
-    place-items: center;
-    margin-bottom: 22px;
-    border: 1px solid #dbe7f7;
-    border-radius: 16px;
-    background: linear-gradient(150deg, #ffffff 0%, #eaf2ff 100%);
-    box-shadow: 0 10px 24px rgba(0, 102, 255, 0.12), inset 0 1px 0 #ffffff;
-    color: var(--brand-blue);
-}
-
-.hero-mark svg {
-    width: 32px;
-    height: 32px;
-    fill: none;
-    stroke: currentColor;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-width: 1.7;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 354px);
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 26px;
 }
 
 .welcome-copy h1 {
-    margin: 0;
-    color: var(--navy-950);
-    font-size: clamp(28px, 3.2vw, 38px);
-    font-weight: 750;
-    letter-spacing: -0.015em;
-    line-height: 1.2;
+    color: var(--pcb-ink);
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1.22;
 }
 
 .welcome-copy p {
-    margin: 12px 0 0;
-    color: var(--text-muted);
+    margin-top: 12px;
+    color: var(--pcb-muted);
     font-size: 15px;
     line-height: 1.6;
 }
 
-.suggestions {
-    margin-top: 34px;
+.welcome-rule {
+    position: relative;
+    display: block;
+    width: 68px;
+    height: 7px;
+    margin-top: 22px;
+    border-left: 1px solid var(--pcb-action);
+    background: linear-gradient(var(--pcb-control-line), var(--pcb-control-line)) center / 100% 1px no-repeat;
+}
+
+.welcome-rule::after {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--pcb-copper);
+    content: "";
+}
+
+.welcome-illustration {
+    display: block;
+    width: 100%;
+    height: auto;
+    background-image: linear-gradient(#0f4c3a08 1px, transparent 1px), linear-gradient(90deg, #0f4c3a08 1px, transparent 1px);
+    background-size: 16px 16px;
 }
 
 .suggestions h2 {
-    margin: 0 0 12px;
-    color: var(--text-muted);
-    font-size: 12.5px;
+    margin-bottom: 8px;
+    color: var(--pcb-muted);
+    font-size: 13px;
     font-weight: 600;
-    letter-spacing: 0.04em;
 }
 
-/* 常用提问：少量、结构一致的悬浮卡片，用图标和箭头强化可点击性。 */
 .suggestion-grid {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    overflow: hidden;
+    border: 1px solid var(--pcb-control-line);
+    border-radius: var(--pcb-control-radius);
+    background: var(--pcb-surface);
+}
+
+.suggestion-grid::after {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    width: 5px;
+    height: 5px;
+    border: 1px solid var(--pcb-copper);
+    border-radius: 50%;
+    content: "";
+    pointer-events: none;
 }
 
 .suggestion-card {
     display: flex;
-    min-height: 64px;
+    min-height: 54px;
     align-items: center;
-    gap: 12px;
-    padding: 14px 16px;
-    border: 1px solid #e4eaf2;
-    border-radius: 12px;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 18px rgba(16, 24, 40, 0.04);
-    color: var(--navy-950);
-    font: inherit;
+    gap: 11px;
+    padding: 8px 14px;
+    border: 0;
+    background: transparent;
+    color: var(--pcb-ink);
     font-size: 14px;
-    font-weight: 560;
     line-height: 1.45;
     text-align: left;
-    transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
 }
 
-.suggestion-card:hover {
-    border-color: rgba(0, 102, 255, 0.4);
-    box-shadow: 0 10px 26px rgba(0, 102, 255, 0.12);
-    transform: translateY(-1px);
+.suggestion-card:nth-child(even) {
+    border-left: 1px solid var(--pcb-line);
 }
 
-.suggestion-card:active {
-    transform: translateY(0);
+.suggestion-card:nth-child(n + 3) {
+    border-top: 1px solid var(--pcb-line);
 }
 
-.suggestion-icon {
-    display: grid;
-    width: 34px;
-    height: 34px;
-    flex: 0 0 34px;
-    place-items: center;
-    border-radius: 9px;
-    background: #e9f2ff;
-    box-shadow: inset 0 0 0 1px rgba(0, 102, 255, 0.07);
-    color: var(--brand-blue);
+.suggestion-card svg {
+    width: 21px;
+    height: 21px;
+    flex: 0 0 21px;
+    fill: none;
+    stroke: var(--pcb-action);
+    stroke-width: var(--pcb-icon-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
-.suggestion-icon svg {
-    width: 18px;
-    height: 18px;
+.suggestion-card:hover,
+.suggestion-card:focus-visible {
+    background: var(--pcb-hover);
+    color: var(--pcb-action);
 }
 
-.suggestion-text {
-    min-width: 0;
-    flex: 1;
+.suggestion-grid .suggestion-card:focus-visible {
+    outline-offset: -3px;
 }
 
-.suggestion-arrow {
-    width: 16px;
-    height: 16px;
-    flex: 0 0 16px;
-    color: #b3c0d1;
-    transition: color 180ms ease, transform 180ms ease;
+@media (max-width: 760px) {
+    .main:has(.welcome) .composer-region {
+        padding-bottom: clamp(16px, 8dvh, 64px);
+    }
+
+    .welcome-intro {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+        margin-bottom: 16px;
+    }
+
+    .welcome-copy h1 {
+        font-size: 27px;
+    }
+
+    .welcome-copy p {
+        margin-top: 6px;
+        font-size: 14px;
+    }
+
+    .welcome-rule {
+        margin-top: 12px;
+    }
+
+    .welcome-illustration {
+        width: min(100%, 226px);
+        justify-self: center;
+        background: none;
+    }
+
+    .suggestion-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .suggestion-grid .suggestion-card {
+        min-height: 47px;
+        border-left: 0;
+    }
+
+    .suggestion-card + .suggestion-card {
+        border-top: 1px solid var(--pcb-line);
+    }
 }
 
-.suggestion-card:hover .suggestion-arrow {
-    color: var(--brand-blue);
-    transform: translateX(2px);
+@media (max-height: 700px) {
+    .main:has(.welcome) .composer-region {
+        padding-bottom: 12px;
+    }
 }
 
 /* ===== 对话消息 ===== */
@@ -1172,15 +1134,14 @@ select:focus-visible,
 }
 
 .composer-usage {
-	position: relative;
 	min-width: 0;
 	flex: 0 1 auto;
-	color: var(--text-faint);
-	font-size: 11.5px;
+	color: var(--pcb-muted);
+	font-size: 12px;
 }
 
 .composer-usage[data-state="running"] {
-	color: var(--navy-700);
+	color: var(--pcb-action);
 }
 
 .composer-usage[data-state="complete"] {
@@ -1204,15 +1165,15 @@ select:focus-visible,
 }
 
 .composer-usage-details > summary:hover {
-	color: var(--navy-700);
+	color: var(--pcb-action);
 }
 
 .composer-usage-popover {
 	position: absolute;
 	bottom: calc(100% + 10px);
-	left: 0;
+	left: 12px;
 	z-index: 12;
-	width: min(360px, calc(100vw - 48px));
+	width: min(360px, calc(100% - 24px));
 	padding: 12px 14px;
 	border: 1px solid var(--line);
 	border-radius: 12px;
@@ -1239,13 +1200,13 @@ select:focus-visible,
 	margin: 9px 0 0;
 	padding-top: 7px;
 	border-top: 1px solid var(--line);
-	color: var(--text-faint);
-	font-size: 10px;
+	color: var(--pcb-muted);
+	font-size: 12px;
 	line-height: 1.5;
 }
 
 .composer-usage-popover dt {
-	color: var(--text-faint);
+	color: var(--pcb-muted);
 }
 
 .composer-usage-popover dd {
@@ -1525,9 +1486,18 @@ select:focus-visible,
     outline-offset: 2px;
 }
 
+.citation-link.citation-kind {
+    width: auto;
+    min-height: 1.65em;
+    height: auto;
+    padding: 2px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+}
+
 /* ===== 底部输入区 ===== */
 
-/* 底部渐隐承接网格画布，让悬浮输入框与对话内容自然分层。 */
+/* 对话输入区在底部固定，空会话输入区紧接常用提问。 */
 .composer-region {
     position: absolute;
     right: 0;
@@ -1538,8 +1508,8 @@ select:focus-visible,
     flex-direction: column;
     align-items: stretch;
     pointer-events: none;
-    padding: 7px clamp(18px, 4vw, 48px) 16px;
-    background: linear-gradient(180deg, rgba(244, 247, 250, 0) 0%, rgba(244, 247, 250, 0.88) 34%, rgba(244, 247, 250, 0.98) 100%);
+    padding: 0 clamp(18px, 4vw, 48px) 16px;
+    background: var(--pcb-canvas);
 }
 
 .composer-region>.jump-to-latest,
@@ -1557,21 +1527,20 @@ select:focus-visible,
     gap: 0;
     margin: 0 auto;
     padding: 13px 13px 10px 17px;
-    border: 1px solid #dbe4ef;
-    border-radius: 16px;
+    border: 1px solid var(--pcb-control-line);
+    border-radius: var(--pcb-control-radius);
     background: var(--surface);
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 18px 40px rgba(15, 23, 42, 0.08);
 }
 
 .input-area:focus-within {
     border-color: var(--brand-blue);
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 18px 40px rgba(15, 23, 42, 0.08), 0 0 0 3px rgba(0, 102, 255, 0.13);
+    box-shadow: var(--pcb-focus-ring);
 }
 
 #user-input {
     display: block;
     width: 100%;
-    min-height: 28px;
+    min-height: 36px;
     max-height: 160px;
     flex: 0 0 auto;
     resize: none;
@@ -1591,7 +1560,7 @@ select:focus-visible,
 }
 
 #user-input::placeholder {
-    color: #9aa8bd;
+    color: var(--pcb-muted);
 }
 
 .composer-toolbar {
@@ -1618,19 +1587,19 @@ select:focus-visible,
     gap: 10px;
 }
 
-/* 快捷工具：默认低调，悬停出现蓝底，选中工序沿用同一视觉。 */
+/* 上传、工序和用量沿用工作区的控件边界。 */
 .composer-tool {
     display: inline-flex;
-    height: 28px;
+    height: 30px;
     align-items: center;
     gap: 6px;
     padding: 0 9px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    color: var(--text-muted);
-    background: transparent;
+    border: 1px solid var(--pcb-control-line);
+    border-radius: var(--pcb-control-radius);
+    color: var(--pcb-muted);
+    background: var(--pcb-surface);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 12px;
     line-height: 1;
     text-decoration: none;
     white-space: nowrap;
@@ -1643,15 +1612,15 @@ select:focus-visible,
 }
 
 .composer-tool:hover {
-    border-color: #dbe8ff;
+    border-color: var(--pcb-control-line);
     color: var(--brand-blue);
-    background: #f0f6ff;
+    background: var(--pcb-hover);
 }
 
 .composer-tool[aria-expanded="true"] {
     border-color: #dbe8ff;
     color: var(--brand-blue);
-    background: #eef4ff;
+    background: var(--pcb-selected);
 }
 
 .composer-tool:disabled {
@@ -1712,8 +1681,8 @@ select:focus-visible,
 .composer-hint {
     min-width: 0;
     overflow: hidden;
-    color: #8a97a8;
-    font-size: 11px;
+    color: var(--pcb-muted);
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -1741,21 +1710,15 @@ select:focus-visible,
 }
 
 #send-btn {
-    width: 40px;
-    border: 1px solid rgba(0, 102, 255, 0.7);
-    color: #ffffff;
-    background: linear-gradient(135deg, #0066ff 0%, #0052cc 100%);
-    box-shadow: 0 6px 14px rgba(0, 102, 255, 0.26);
+    width: auto;
+    gap: 6px;
+    padding-inline: 12px;
+    border-radius: var(--pcb-control-radius);
 }
 
 #send-btn svg {
     width: 18px;
     height: 18px;
-}
-
-#send-btn:hover {
-    background: linear-gradient(135deg, #1a75ff 0%, #0057d9 100%);
-    box-shadow: 0 8px 18px rgba(0, 102, 255, 0.32);
 }
 
 #send-btn:active,
@@ -1776,7 +1739,7 @@ select:focus-visible,
     height: 36px;
     padding: 0 13px;
     border: 1px solid #e3b4b5;
-    color: var(--danger);
+    color: #b91c1c;
     background: #fff8f8;
 }
 
@@ -1791,15 +1754,6 @@ select:focus-visible,
 
 .stop-btn[hidden] {
     display: none !important;
-}
-
-.composer-note {
-    width: min(100%, var(--content-width));
-    margin: 9px auto 0;
-    color: var(--text-faint);
-    font-size: 12px;
-    line-height: 1.5;
-    text-align: center;
 }
 
 /* ===== 会话对话框 ===== */
@@ -2051,11 +2005,6 @@ select:focus-visible,
 @media (min-width: 1101px) and (max-height: 800px) {
     .chat-box {
         padding-top: 20px;
-        padding-bottom: 16px;
-    }
-
-    .suggestion-grid {
-        gap: 8px;
     }
 
 }
@@ -2070,23 +2019,24 @@ select:focus-visible,
         top: var(--pcb-module-height);
         bottom: 0;
         left: 0;
-        width: 280px;
+        width: var(--pcb-sidebar-drawer);
         height: var(--pcb-workspace-height);
-        min-width: 280px;
-        transform: translateX(-102%);
-        box-shadow: 12px 0 32px rgba(7, 26, 41, 0.22);
+        min-width: var(--pcb-sidebar-drawer);
+        visibility: hidden;
+        transform: translateX(-100%);
     }
 
     .app.sidebar-open .sidebar {
+        visibility: visible;
         transform: translateX(0);
     }
 
     .app.sidebar-open .sidebar-backdrop {
         position: fixed;
-        inset: 0;
+        inset: var(--pcb-module-height) 0 0;
         z-index: 10;
         display: block;
-        background: rgba(7, 26, 41, 0.38);
+        background: var(--pcb-drawer-overlay);
     }
 
     .app.sidebar-open .sidebar-backdrop[hidden] {
@@ -2094,17 +2044,21 @@ select:focus-visible,
     }
 
     .app.sidebar-collapsed .sidebar {
-        width: 280px;
-        min-width: 280px;
+        width: var(--pcb-sidebar-drawer);
+        min-width: var(--pcb-sidebar-drawer);
         padding-right: 16px;
         padding-left: 16px;
     }
 
     .app.sidebar-collapsed .brand {
-        justify-content: flex-start;
+        justify-content: space-between;
         gap: 11px;
         padding-right: 6px;
         padding-left: 6px;
+    }
+
+    .app.sidebar-collapsed .brand .sidebar-toggle {
+        display: inline-flex;
     }
 
     .app.sidebar-collapsed .brand-text,
@@ -2135,17 +2089,12 @@ select:focus-visible,
     }
 
     .topbar {
-        min-height: 64px;
         gap: 12px;
-        padding: 11px 17px;
+        padding: 12px var(--pcb-page-gutter);
     }
 
     .app.sidebar-collapsed #sidebar-expand-btn {
         display: inline-flex;
-    }
-
-    .topbar-title {
-        font-size: 16px;
     }
 
     .knowledge-status {
@@ -2163,21 +2112,16 @@ select:focus-visible,
 
     .chat-box {
         gap: 21px;
-        padding: 22px 14px 22px;
+        padding: 22px var(--pcb-page-gutter) var(--chat-composer-space, 132px);
     }
 
     .composer-region {
-        padding: 5px 14px 14px;
+        padding: 0 var(--pcb-page-gutter) 14px;
     }
 
     .input-area {
         min-height: 0;
         padding: 12px 12px 10px 14px;
-        border-radius: 16px;
-    }
-
-    .suggestion-grid {
-        gap: 10px;
     }
 
     .message {
@@ -2190,15 +2134,21 @@ select:focus-visible,
 }
 
 @media (max-width: 640px) {
-    /* 窄屏保留快捷工具的图标形态，把横向空间留给用量和发送。 */
+    /* 窄屏仍保留上传和工序文字，避免用户依赖图标记忆。 */
     .composer-tool span {
-        display: none;
+        display: inline;
     }
 
     .composer-tool {
-        width: 28px;
+        min-width: 48px;
+        height: 36px;
         justify-content: center;
-        padding: 0;
+        padding: 0 7px;
+        font-size: 12px;
+    }
+
+    .composer-toolbar-left {
+        gap: 5px;
     }
 
     .composer-toolbar {
@@ -2209,23 +2159,16 @@ select:focus-visible,
     .composer-hint {
         display: none;
     }
+
+    #send-btn {
+        min-width: 44px;
+        height: 44px;
+    }
 }
 
 @media (max-width: 480px) {
-    .topbar {
-        align-items: flex-start;
-    }
-
-    .topbar-leading {
-        align-items: flex-start;
-    }
-
     .knowledge-status {
         margin-top: 1px;
-    }
-
-    .suggestion-grid {
-        grid-template-columns: 1fr;
     }
 
     .avatar {
@@ -2242,19 +2185,11 @@ select:focus-visible,
         max-width: 58%;
     }
 
-    .composer-usage {
-        font-size: 10.5px;
-    }
-
     .composer-usage-popover dl {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .composer-note {
-        font-size: 11px;
-    }
-
-    .evidence-dialog {
+        .evidence-dialog {
         width: 100vw;
         border-left: 0;
     }

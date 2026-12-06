@@ -5,6 +5,7 @@ import { createReadStream, type Stats, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import type { AgentService } from "../agent/agent-service.ts";
+import { searchCaseAttachments } from "../cases/case-query.ts";
 import { CaseStore } from "../cases/case-store.ts";
 import { listPptxPageMedia, readPptxPageMedia } from "../cases/pptx-media.ts";
 import { createPdfReport, createPptxReport } from "../cases/report-export.ts";
@@ -138,6 +139,12 @@ async function body(request: IncomingMessage, maxBytes = 70000): Promise<Record<
 		throw new AppError("INVALID_INPUT", 400);
 	}
 }
+async function optionalBody(request: IncomingMessage, maxBytes = 70000): Promise<Record<string, unknown>> {
+	const contentLength = request.headers["content-length"];
+	if (contentLength === "0") return {};
+	if (contentLength === undefined && request.headers["transfer-encoding"] === undefined) return {};
+	return body(request, maxBytes);
+}
 export function createHttpServer(service: AgentService, dataDir: string, cases = new CaseStore(dataDir)) {
 	const identity = createIdentity(dataDir);
 	const staticRoot = resolve(repositoryRoot, "web-ui");
@@ -177,6 +184,11 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 					.pipe(response);
 			return;
 		}
+		// 语音识别 Key 只从服务端环境变量下发，避免密钥写进前端源码。
+		if (url.pathname === "/api/voice-config" && request.method === "GET") {
+			json(response, 200, { apiKey: process.env.VOICE_API_KEY ?? "" });
+			return;
+		}
 		const ownerId = identity(request, response);
 		// ownerId 只能取自服务器验证的 Cookie，忽略请求正文中的身份声明。
 		const parts = url.pathname.split("/").filter(Boolean);
@@ -191,6 +203,11 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 			}
 			const caseId = parts[2];
 			if (!caseId) throw new AppError("CASE_NOT_FOUND", 404);
+			if (parts.length === 4 && parts[3] === "query" && request.method === "POST") {
+				const record = cases.get(ownerId, caseId);
+				json(response, 200, searchCaseAttachments(record, { ...(await body(request)), scope: "case" }));
+				return;
+			}
 			if (
 				parts.length === 6 &&
 				parts[3] === "attachments" &&
@@ -249,7 +266,12 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 				const current = cases.get(ownerId, caseId);
 				const report = current.reports.find((item) => item.id === parts[4]);
 				if (!report) throw new AppError("REPORT_NOT_FOUND", 404);
-				const bytes = format === "pdf" ? await createPdfReport(report) : await createPptxReport(report);
+				const bytes =
+					format === "pdf"
+						? await createPdfReport(report, current, {
+								hideInternal: url.searchParams.get("hideInternal") === "true",
+							})
+						: await createPptxReport(report);
 				const exportEntry = cases.saveReportExport(ownerId, caseId, report.id, format, bytes);
 				response.writeHead(200, {
 					"Content-Type":
@@ -274,6 +296,10 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 			}
 			if (parts.length === 4 && parts[3] === "analyze" && request.method === "POST") {
 				json(response, 200, await analyzeCase(service, cases, ownerId, caseId));
+				return;
+			}
+			if (parts.length === 4 && parts[3] === "hypotheses" && request.method === "POST") {
+				json(response, 201, service.saveCaseHypothesis(ownerId, caseId, await body(request)));
 				return;
 			}
 			if (parts.length === 4 && parts[3] === "attachments" && request.method === "POST") {
@@ -304,7 +330,7 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 		if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new AppError("INVALID_INPUT", 400);
 		if (parts.length === 2) {
 			if (request.method === "POST") {
-				json(response, 201, service.create(ownerId));
+				json(response, 201, service.create(ownerId, (await optionalBody(request)).caseId));
 				return;
 			}
 			if (request.method === "GET") {

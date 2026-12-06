@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="204" viewBox="0 0 360 204" fill="none">
+  <!-- 局部阻焊层、走线和焊盘，铜金圈标出当前检测点。 -->
+  <path d="M48 18h255l20 20v132l-16 16H50l-18-18V34z" fill="#e5efea" stroke="#9cb6ac"/>
+  <path d="M48 27h251l15 15v124l-12 11H54l-13-13V38z" stroke="#0f4c3a" stroke-opacity=".24" stroke-dasharray="3 4"/>
+  <g stroke="#0f4c3a" stroke-width="1.5">
+    <circle cx="56" cy="44" r="6"/><circle cx="299" cy="160" r="6"/>
+    <path d="M68 44h18m-30 12v9m232 95h-18m29-12v-9" opacity=".38"/>
+  </g>
+  <g fill="#0f4c3a" fill-opacity=".1" stroke="#0f4c3a" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M87 72h35l26 26h26m-93 35h38l22-22h20m-65 44h38l18-18h14" fill="none"/>
+    <path d="M268 49h-28l-20 20h-26m78 13h-19l-18 18h-23m51 37h-23l-15-15h-27" fill="none"/>
+    <rect x="74" y="66" width="13" height="12" rx="3"/><rect x="68" y="127" width="13" height="12" rx="3"/>
+    <rect x="83" y="149" width="13" height="12" rx="3"/><rect x="268" y="43" width="13" height="12" rx="3"/>
+    <rect x="272" y="76" width="13" height="12" rx="3"/><rect x="263" y="131" width="13" height="12" rx="3"/>
+  </g>
+  <circle cx="186" cy="103" r="51" fill="#f8fbf9" fill-opacity=".68" stroke="#0f4c3a" stroke-width="1.7"/>
+  <circle cx="186" cy="103" r="43" stroke="#0f4c3a" stroke-opacity=".32" stroke-dasharray="1 4"/>
+  <path d="M186 43v25m0 70v25m-60-60h25m70 0h25" stroke="#0f4c3a" stroke-width="1.5" stroke-linecap="square"/>
+  <path d="M159 112h10l9-9m20 0 11-11h9" stroke="#0f4c3a" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="186" cy="103" r="15" stroke="#c88a2e" stroke-dasharray="2 3"/>
+  <circle cx="186" cy="103" r="8" fill="#c88a2e"/>
+  <circle cx="186" cy="103" r="3.3" fill="#f8fbf9"/>
+  <g stroke="#0f4c3a" stroke-opacity=".34">
+    <path d="M21 18H9v12m330-12h12v12M9 174v12h12m330-12v12h-12M46 196h264"/>
+    <path d="M46 193v6m22-5v4m22-4v4m22-4v4m22-4v4m22-4v4m22-5v6m22-5v4m22-4v4m22-4v4m22-4v4m22-4v4m22-5v6"/>
+  </g>
+</svg>

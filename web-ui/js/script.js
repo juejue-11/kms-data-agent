@@ -52,6 +52,7 @@ const evidencePreviewLink = document.getElementById("evidence-preview-link");
 const evidencePreviewClose = document.getElementById("evidence-preview-close");
 const caseContext = document.getElementById("chat-case-context");
 const caseContextName = document.getElementById("chat-case-name");
+const caseContextValidation = document.getElementById("chat-case-validation");
 const caseContextLink = document.getElementById("chat-case-link");
 const hypothesisDialog = document.getElementById("case-hypothesis-dialog");
 const hypothesisForm = document.getElementById("case-hypothesis-form");
@@ -159,8 +160,9 @@ function clearLaunchCaseUrl() {
 async function loadCaseContext(caseId, generation = state.viewGeneration) {
 	state.caseId = caseId || null;
 	state.caseRecord = null;
+	caseContextValidation.hidden = true;
 	caseContext.hidden = !caseId;
-	userInput.placeholder = caseId ? "询问本案的证据、原因或下一步验证…" : "描述你遇到的 PCB 异常现象…";
+	userInput.placeholder = caseId ? "查询本批记录，或询问证据和下一步验证…" : "描述你遇到的 PCB 异常现象…";
 	// 上传入口指向真实的案件资料与证据页；有案件时保留案件上下文。
 	uploadEvidenceLink.href = caseId ? casePage(caseId, "evidence") : "/cases?view=evidence";
 	if (!caseId) return;
@@ -176,7 +178,9 @@ async function loadCaseContext(caseId, generation = state.viewGeneration) {
 		const record = await api.getCase(caseId);
 		if (generation !== state.viewGeneration) return;
 		state.caseRecord = record;
-		caseContextName.textContent = `当前案件 · ${record.title}`;
+		caseContextName.textContent = `${record.customer || "未填写客户"} · ${record.title || "未命名案件"}`;
+		caseContextValidation.textContent = record.closure?.validation === true ? "效果已确认" : "效果待验证";
+		caseContextValidation.hidden = false;
 	} catch {
 		if (generation === state.viewGeneration) caseContextName.textContent = "案件无法打开。请返回工作台核对案件。";
 	}
@@ -344,7 +348,7 @@ function resizeUserInput() {
 function updateChatBottomPadding() {
 	if (!composerRegion) return;
 	const reservedHeight = Math.ceil(composerRegion.offsetHeight) + 12;
-	chatBox.style.paddingBottom = `${reservedHeight}px`;
+	chatBox.style.setProperty("--chat-composer-space", `${reservedHeight}px`);
 	if (state.isFollowing) scrollToLatest();
 }
 
@@ -371,10 +375,14 @@ function sourceKind(source) {
 	if (sourceType.includes("local") || sourceType === "本地") return "local";
 	if (sourceType.includes("web") || sourceType === "网络") return "web";
 	if (sourceType === "case") return "case";
+	if (sourceType === "case_record") return "case-record";
 	return "unknown";
 }
 
 function sourceKindLabel(source) {
+	if (source?.caseSourceKind === "measure") return "措施记录";
+	if (source?.caseSourceKind === "extracted") return "机器提取 · 待核对";
+	if (source?.caseSourceKind === "original") return "原文记录";
 	const labels = { kb: "知识库", local: "本地降级", web: "网络", case: "案件证据", unknown: "来源" };
 	return labels[sourceKind(source)];
 }
@@ -407,7 +415,12 @@ async function openEvidencePreview(evidenceId) {
 		evidencePreviewKind.className = `badge ${kind}`;
 		evidencePreviewKind.textContent = sourceKindLabel(source);
 		evidencePreviewTitle.textContent = sourceTitle(source);
-		evidencePreviewLocation.textContent = source.location || (source.page == null ? "" : `第 ${source.page} 页`);
+		evidencePreviewLocation.textContent = [
+			source.location || (source.page == null ? "" : `第 ${source.page} 页`),
+			source.businessTime,
+		]
+			.filter(Boolean)
+			.join(" · ");
 		evidencePreviewText.replaceChildren(
 			window.renderEvidenceMarkdown(
 				typeof source.text === "string" ? source.text : "没有可展示的证据片段。",
@@ -416,7 +429,8 @@ async function openEvidencePreview(evidenceId) {
 		);
 		const url =
 			typeof source.url === "string" &&
-			(/^https?:\/\//i.test(source.url) || (kind === "case" && /^\/(?:cases\?|api\/cases\/)/.test(source.url)))
+			(/^https?:\/\//i.test(source.url) ||
+				((kind === "case" || kind === "case-record") && /^\/(?:cases\?|api\/cases\/)/.test(source.url)))
 				? source.url
 				: "";
 		if (url) {
@@ -436,11 +450,28 @@ function appendCitationWarning(bubble, citationValidation) {
 	bubble.querySelector(".citation-warning")?.remove();
 	const validation = asObject(citationValidation);
 	if (validation.status !== "invalid") return;
-	const invalidIds = Array.isArray(validation.invalidIds) ? validation.invalidIds : [];
 	const warning = document.createElement("div");
 	warning.className = "citation-warning";
-	warning.textContent = invalidIds.length ? `无法定位引用：${invalidIds.join(", ")}` : "部分引用无法定位";
+	warning.textContent = "部分引用无法核对，请查看其余来源。";
 	bubble.appendChild(warning);
+}
+
+function labelCaseCitations(bubble, sources, citationValidation) {
+	const byId = new Map((sources || []).map((source) => [source.evidenceId, source]));
+	const invalidIds = new Set(citationValidation?.invalidIds);
+	for (const button of bubble.querySelectorAll(".citation-link")) {
+		const id = button.dataset.evidenceId;
+		if (invalidIds.has(id)) {
+			button.replaceWith(document.createTextNode("（引用无法核对）"));
+			continue;
+		}
+		const source = byId.get(id);
+		if (!source?.caseSourceKind) continue;
+		button.classList.add("citation-kind");
+		button.textContent = sourceKindLabel(source);
+		button.title = sourceTitle(source);
+		button.setAttribute("aria-label", `查看${button.textContent}：${sourceTitle(source)}`);
+	}
 }
 
 function answerSection(bubble, title) {
@@ -707,6 +738,7 @@ function addMessage(text, className, options = {}) {
 	wrap.appendChild(bubble);
 	if (className === "ai-message") {
 		appendCitationWarning(bubble, options.citationValidation);
+		labelCaseCitations(bubble, options.sources, options.citationValidation);
 		if (options.status === "succeeded") addCaseHypothesisAction(bubble, text, options.requestId);
 	}
 	chatBox.appendChild(wrap);
@@ -714,11 +746,12 @@ function addMessage(text, className, options = {}) {
 	return { wrap, bubble, textNode };
 }
 
-function updateAssistant(message, text, { citationValidation, status } = {}) {
+function updateAssistant(message, text, { citationValidation, sources, status } = {}) {
 	message.textNode.replaceChildren(renderMarkdown(text || ""));
 	if (status) message.wrap.dataset.status = status;
 	setMessageStatus(message, status);
 	appendCitationWarning(message.bubble, citationValidation);
+	labelCaseCitations(message.bubble, sources, citationValidation);
 	if (status === "succeeded") addCaseHypothesisAction(message.bubble, text, message.wrap.dataset.requestId);
 	scrollToLatest();
 }
@@ -773,6 +806,7 @@ function renderHistory(messages) {
 			entryId: message.entryId,
 			requestId: message.requestId,
 			citationValidation: message.citationValidation,
+			sources: message.sources,
 			// 请求状态只属于助手回答；挂到用户消息上会留下永久的“未完成: running”标签。
 			status: role === "assistant" ? message.status : undefined,
 		});
@@ -817,6 +851,7 @@ function renderFinal(request, final) {
 					: "服务未返回回答。";
 	updateAssistant(request.assistant, reply || fallback, {
 		citationValidation: result.citationValidation,
+		sources: result.sources,
 		status,
 	});
 	request.usageSnapshot = result.usage || request.usageSnapshot;
@@ -900,6 +935,13 @@ function eventStatus(event) {
 	const type = String(event?.type || "");
 	const payload = asObject(event?.payload);
 	const backend = String(payload.backend || payload.toolName || "").toLowerCase();
+	if (payload.toolName === "search_case_records") {
+		if (type === "tool_started") return "正在查询案件记录";
+		if (payload.isError) return "案件记录查询失败";
+		if (payload.status === "no_match") return "未找到符合条件的案件记录";
+		if (payload.status === "unavailable") return "当前条件下无可查询的案件记录";
+		return "案件记录查询完成";
+	}
 	const isLocal = backend.includes("local") || backend.includes("\u672c\u5730");
 	const isKnowledge = backend.includes("knowledge") || backend.includes("kb") || backend === "ragflow";
 	const isWeb =

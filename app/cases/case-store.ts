@@ -164,9 +164,9 @@ function extractText(
 			excerpt: source.slice(0, MAX_TEXT_CHARS),
 			records: source
 				.split(/\r?\n/)
-				.filter((line) => line.trim())
-				.slice(0, 300)
-				.map((line, index) => ({ line: index + 1, text: line.slice(0, 1000) })),
+				.map((text, index) => ({ line: index + 1, text: text.slice(0, 1000) }))
+				.filter((record) => record.text.trim())
+				.slice(0, 300),
 		};
 	}
 	// PPTX 报告按页解析真实文本；PDF 与图片仍只保存原件，不伪造内容。
@@ -470,6 +470,21 @@ export class CaseStore {
 	}
 	get(ownerId: string, caseId: string): ComplaintCase {
 		return this.read(ownerId, caseId);
+	}
+	// 以来源会话和请求做幂等键保存待验证假设，保留案件中的其它字段和用户新增资料。
+	saveHypothesis(ownerId: string, caseId: string, hypothesis: CaseHypothesis): CaseHypothesis {
+		const current = this.read(ownerId, caseId);
+		const existing = current.hypotheses.find(
+			(item) =>
+				item.sourceSessionId === hypothesis.sourceSessionId && item.sourceRequestId === hypothesis.sourceRequestId,
+		);
+		if (existing) return existing;
+		const next = validateHypothesis(hypothesis, current.hypotheses.length);
+		current.hypotheses = [...current.hypotheses, next];
+		current.updatedAt = new Date().toISOString();
+		this.addActivity(current, `已从聊天助手保存待验证假设：${next.title}`);
+		this.write(ownerId, current);
+		return next;
 	}
 	ensureInitialCases(ownerId: string, sourceDir: string): ComplaintCase[] {
 		const existing = this.list(ownerId);

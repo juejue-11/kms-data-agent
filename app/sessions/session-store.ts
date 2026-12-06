@@ -25,6 +25,8 @@ export interface SessionMetadata {
 	hasConversation: boolean;
 	// 标题为可选字段，读取旧元数据时自然回退到默认标题，无需迁移历史文件。
 	title?: string;
+	// 会话可选绑定案件；旧会话没有该字段时继续按普通聊天处理。
+	caseId?: string;
 }
 export const DEFAULT_SESSION_TITLE = "新会话";
 // 请求元数据是幂等、恢复和结果投影的持久化索引，不替代 Pi 分支本身。
@@ -71,6 +73,7 @@ export class SessionStore {
 		if (!existsSync(path)) throw new AppError("SESSION_NOT_FOUND", 404);
 		try {
 			const value = JSON.parse(readFileSync(path, "utf8")) as SessionMetadata;
+			if (value.caseId !== undefined) requireId(value.caseId);
 			if (
 				value.schemaVersion !== 1 ||
 				value.ownerId !== ownerId ||

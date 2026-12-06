@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AgentService } from "./agent/agent-service.ts";
+import { closeReportBrowser } from "./cases/report-export.ts";
 import { type AppConfig, loadConfig, repositoryRoot } from "./config.ts";
 import { AppError } from "./contracts/protocol.ts";
 import { validate } from "./evidence/evidence-service.ts";
@@ -108,7 +109,7 @@ export function createService(
 				);
 				toolNames.push(...MEMORY_EXTENSION_TOOL_NAMES);
 			}
-			return { extensions, toolNames };
+			return { extensions, toolNames, getPolicy: pcb.getPolicy };
 		},
 	});
 	return service;
@@ -133,6 +134,7 @@ export async function bootstrap(config: AppConfig = loadConfig()) {
 				await service!.close();
 				server.closeAllConnections();
 				await stopped;
+				await closeReportBrowser();
 				release();
 			})();
 			return closing;

@@ -333,14 +333,25 @@ async function loadWebHarness(): Promise<WebHarness> {
 		"evidence-preview-error",
 		"evidence-preview-close",
 		"evidence-preview-link",
+		"chat-case-context",
+		"chat-case-name",
+		"chat-case-link",
+		"case-hypothesis-dialog",
+		"case-hypothesis-form",
+		"case-hypothesis-target",
+		"case-hypothesis-sources",
+		"case-hypothesis-error",
+		"case-hypothesis-cancel",
+		"case-hypothesis-save",
 	])
 		document.register(id);
-	// 测试替身复用真实模板中的问题文本，确保入口发送的内容与页面一致。
+	// 测试替身复用真实模板中的问题文本。
 	const html = await readFile(new URL("../../web-ui/index.html", import.meta.url), "utf8");
 	const welcome = document.createElement("section");
 	welcome.id = "welcome-message";
 	welcome.className = "welcome";
-	for (const match of html.matchAll(/data-question="([^"]+)"/g)) {
+	const welcomeHtml = html.match(/<template id="welcome-template">([\s\S]*?)<\/template>/)?.[1] || "";
+	for (const match of welcomeHtml.matchAll(/data-question="([^"]+)"/g)) {
 		const button = document.createElement("button");
 		button.dataset.question = match[1];
 		welcome.appendChild(button);
@@ -351,6 +362,10 @@ async function loadWebHarness(): Promise<WebHarness> {
 	const context: Record<string, unknown> = {
 		document,
 		localStorage: new FakeStorage(),
+		sessionStorage: new FakeStorage(),
+		location: { search: "" },
+		URLSearchParams,
+		addEventListener: () => undefined,
 		setTimeout: (callback: () => void) => {
 			timerCallbacks.push(callback);
 			return timerCallbacks.length;
@@ -1019,8 +1034,8 @@ test("markdown renders evidence references as buttons while leaving code referen
 		references.map((reference) => reference.textContent),
 		["1", "2"],
 	);
-	assert.equal(references[0]?.dataset["aria-label"], "预览引用材料 1（ev_ref123）");
-	assert.equal(references[1]?.dataset["aria-label"], "预览引用材料 2（ev_other456）");
+	assert.equal(references[0]?.dataset["aria-label"], "预览引用材料 1");
+	assert.equal(references[1]?.dataset["aria-label"], "预览引用材料 2");
 });
 
 test("evidence markdown converts structured HTML tables to readable markdown rows", async () => {
@@ -1480,8 +1495,8 @@ test("browser preserves the draft instead of sending into a session being delete
 	await deletion;
 });
 
-// 四个欢迎入口都直接走既有请求接口；首问后整个欢迎区域消失，新会话再恢复。
-test("browser sends each welcome question and restores welcome only for an empty session", async () => {
+// 示例供用户补充细节，确认发送后才进入对话。
+test("browser prefills each welcome question and restores welcome only for an empty session", async () => {
 	for (let index = 0; index < 4; index++) {
 		const harness = await loadWebHarness();
 		const welcome = harness.chatBox.querySelector(".welcome")!;
@@ -1493,6 +1508,9 @@ test("browser sends each welcome question and restores welcome only for an empty
 			return { kind: "stream", status: 200, final: { status: "succeeded", reply: "分析完成" }, lastEvent: null };
 		};
 		examples[index].trigger("click");
+		assert.equal(harness.input.value, examples[index].dataset.question);
+		assert.equal(sent, "");
+		await (harness.controller.sendMessage as () => Promise<void>)();
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		assert.equal(sent, examples[index].dataset.question);
 		assert.equal(harness.chatBox.querySelector(".welcome"), null);

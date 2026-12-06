@@ -71,7 +71,7 @@ async function setup(deps: PcbExtensionDeps = {}, configOverrides: NodeJS.Proces
 					...deps,
 				},
 			});
-			return { extensions: pcb.extensions, toolNames: [...pcb.toolNames] };
+			return { extensions: pcb.extensions, toolNames: [...pcb.toolNames], getPolicy: pcb.getPolicy };
 		},
 	});
 	return {
@@ -91,6 +91,65 @@ async function setup(deps: PcbExtensionDeps = {}, configOverrides: NodeJS.Proces
 		},
 	};
 }
+
+test("案件助手只引用当前批次的附件行，且查询结果保持待核对", async () => {
+	const env = await setup();
+	try {
+		const record = env.service.cases.create("owner", { title: "油墨掉屑调查", batch: "LOT-A" });
+		const rows = [
+			"批次,时间,项目,读数",
+			"LOT-A,2026-01-02T03:04:00Z,曝光,321 mJ",
+			"LOT-B,2026-01-02T03:05:00Z,曝光,456 mJ",
+		];
+		env.service.cases.saveAttachment("owner", record.id, {
+			name: "曝光记录.csv",
+			type: "text/csv",
+			base64: Buffer.from(rows.join("\n")).toString("base64"),
+		});
+		const { sessionId } = env.service.create("owner", record.id);
+		env.harness.setResponses([
+			(context) => {
+				const instructions = context.messages.filter((entry) => entry.role === "system").map(getMessageText).join("\n");
+				assert.match(instructions, /D6 效果验证：待验证/);
+				assert.match(instructions, /只问一项能改变判定的缺口/);
+				return fauxAssistantMessage(fauxToolCall("search_case_records", { query: "曝光" }), {
+					stopReason: "toolUse",
+				});
+			},
+			(context) => {
+				const output = context.messages
+					.filter((entry) => entry.role === "toolResult")
+					.map(getMessageText)
+					.join("\n");
+				assert.match(output, /321 mJ/);
+				assert.doesNotMatch(output, /456 mJ|LOT-B/);
+				const citation = output.match(/\[E:ev_case_record_[a-f0-9]+\]/)?.[0];
+				assert.ok(citation);
+				return fauxAssistantMessage(
+					`机器提取，待核对：曝光实测 321 mJ。${citation}\n[E:ev_case_record_fabricated]`,
+				);
+			},
+		]);
+		const result = await env.run(sessionId, "这批的曝光记录是什么？");
+		assert.equal(result.status, "succeeded");
+		assert.deepEqual(result.citationValidation.invalidIds, ["ev_case_record_fabricated"]);
+		assert.equal(result.sources.length, 1);
+		const [source] = result.sources;
+		assert.ok(source);
+		assert.equal(source.sourceType, "case_record");
+		assert.equal(source.caseSourceKind, "extracted");
+		assert.match(source.location ?? "", /第 2 行/);
+		assert.ok(source.businessTime);
+		assert.deepEqual(env.service.getEvidence("owner", sessionId, source.evidenceId), source);
+		assert.throws(() => env.service.getEvidence("other-owner", sessionId, source.evidenceId), /SESSION_NOT_FOUND/);
+		assert.deepEqual(env.service.messages("owner", sessionId).messages.at(-1)?.sources, [source]);
+		assert.deepEqual(env.service.cases.get("owner", record.id).evidence, []);
+		env.service.cases.update("owner", record.id, { batch: "LOT-B" });
+		assert.throws(() => env.service.getEvidence("owner", sessionId, source.evidenceId), /EVIDENCE_NOT_FOUND/);
+	} finally {
+		await env.cleanup();
+	}
+});
 
 test("real Pi tools consume conversational queries, persist evidence and expose only the allowlist", async () => {
 	const queries: string[] = [];

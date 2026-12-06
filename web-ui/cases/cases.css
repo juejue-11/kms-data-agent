@@ -1,33 +1,33 @@
 /* ==========================================================================
    客诉案件工作台 · 设计令牌与全局样式
-   深色导航 + 中性浅灰画布；颜色仅用于状态、图标底衬与关键数字。
+   案件页沿用公共工作区的画布、控件和导航。
    ========================================================================== */
 
 :root {
 	color-scheme: light;
 	/* 画布与容器 */
-	--bg: #f6f7f9;
-	--surface: #ffffff;
+	--bg: var(--pcb-canvas);
+	--surface: var(--pcb-surface);
 	--surface-muted: #f8fafc;
 	--surface-soft: #f7f8fa;
 	/* 线条 */
-	--line: #eceef2;
+	--line: var(--pcb-line);
 	--line-soft: #f1f5f9;
-	--line-strong: #e2e8f0;
+	--line-strong: var(--pcb-control-line);
 	/* 文字 */
-	--ink: #0f172a;
+	--ink: var(--pcb-ink);
 	--text: #334155;
-	--muted: #64748b;
+	--muted: var(--pcb-muted);
 	--muted-soft: #94a3b8;
 	/* 导航 */
-	--nav-bg: #161d29;
-	--nav-active: #232d3f;
+	--nav-bg: var(--pcb-sidebar-surface);
+	--nav-active: var(--pcb-selected);
 	--nav-line: #334155;
-	--gold: #e5a93c;
+	--gold: var(--pcb-copper);
 	/* 主操作与语义色 */
-	--primary: #182230;
-	--blue: #2563eb;
-	--blue-soft: #eef2ff;
+	--primary: var(--pcb-action);
+	--blue: var(--pcb-action);
+	--blue-soft: var(--pcb-selected);
 	--green: #10b981;
 	--green-deep: #059669;
 	--green-soft: #ecfdf5;
@@ -38,8 +38,8 @@
 	--orange-soft: #fff7e8;
 	/* 形状 */
 	--radius-lg: 12px;
-	--radius-md: 8px;
-	--radius-sm: 6px;
+	--radius-md: var(--pcb-control-radius);
+	--radius-sm: var(--pcb-control-radius);
 	--shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
 }
 
@@ -56,7 +56,7 @@ body {
 	min-height: 100%;
 	background: var(--bg);
 	color: var(--ink);
-	font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+	font-family: var(--pcb-font-sans);
 	font-size: 14px;
 	line-height: 1.55;
 	font-variant-numeric: tabular-nums;
@@ -100,7 +100,7 @@ button {
 
 .case-shell {
 	display: grid;
-	grid-template-columns: 212px minmax(0, 1fr);
+	grid-template-columns: var(--pcb-sidebar-width) minmax(0, 1fr);
 	min-height: var(--pcb-workspace-height);
 }
 
@@ -111,7 +111,7 @@ button {
 	display: flex;
 	flex-direction: column;
 	height: var(--pcb-workspace-height);
-	padding: 22px 12px 18px;
+	padding: var(--pcb-sidebar-padding);
 	background: var(--nav-bg);
 	overflow-y: auto;
 }
@@ -119,7 +119,7 @@ button {
 .case-nav {
 	display: grid;
 	gap: 4px;
-	padding-top: 4px;
+	margin-top: 16px;
 }
 
 .case-nav-item {
@@ -127,45 +127,29 @@ button {
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	min-height: 42px;
+	min-height: var(--pcb-sidebar-row);
 	padding: 0 10px;
 	border-radius: var(--radius-sm);
-	color: #94a3b8;
+	color: var(--pcb-muted);
 	font-size: 13px;
 	transition: background 0.15s ease, color 0.15s ease;
 }
 
 .case-nav-item:hover {
-	background: #1c2534;
-	color: #e2e8f0;
+	background: var(--pcb-hover);
+	color: var(--pcb-ink);
 }
 
 .case-nav-item.is-active {
 	background: var(--nav-active);
-	color: #ffffff;
-	font-weight: 500;
-}
-
-/* 选中项左侧 3px 琥珀金竖条 */
-.case-nav-item.is-active::before {
-	content: "";
-	position: absolute;
-	left: 0;
-	top: 8px;
-	bottom: 8px;
-	width: 3px;
-	border-radius: 0 2px 2px 0;
-	background: var(--gold);
-}
-
-.case-nav-item.is-active .nav-icon {
-	color: var(--gold);
+	color: var(--pcb-action);
+	font-weight: 600;
 }
 
 .nav-icon {
 	display: grid;
 	place-items: center;
-	width: 20px;
+	width: var(--pcb-icon-size);
 	color: inherit;
 }
 
@@ -174,6 +158,7 @@ button {
    -------------------------------------------------------------------------- */
 
 .case-main {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
@@ -280,8 +265,8 @@ button {
 }
 
 .btn-primary:hover:not(:disabled) {
-	background: #253246;
-	border-color: #253246;
+	background: var(--pcb-action-hover);
+	border-color: var(--pcb-action-hover);
 }
 
 .btn-quiet {
@@ -364,8 +349,8 @@ button {
 .field-input input:focus,
 .field-input select:focus,
 .field-input textarea:focus {
-	border-color: #93b4f5;
-	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+	border-color: var(--pcb-action);
+	box-shadow: var(--pcb-focus-ring);
 }
 
 .form-grid {
@@ -554,17 +539,12 @@ button {
 .dashboard-heading h1 {
 	margin: 0;
 	color: var(--ink);
-	font-size: 24px;
+	font-size: var(--pcb-page-title-size);
 	font-weight: 700;
 	line-height: 1.3;
 	letter-spacing: -0.01em;
 }
 
-.dashboard-heading p {
-	margin: 5px 0 0;
-	color: var(--muted);
-	font-size: 13px;
-}
 
 .dashboard-actions {
 	display: flex;
@@ -619,11 +599,6 @@ button {
 	align-items: start;
 }
 
-.dashboard-primary {
-	display: grid;
-	gap: 16px;
-	min-width: 0;
-}
 
 .dashboard-rail {
 	display: grid;
@@ -736,84 +711,6 @@ button {
 	color: var(--text);
 	font-size: 12px;
 	outline: none;
-}
-
-.case-table {
-	min-width: 1060px;
-}
-
-.case-table tbody tr[data-action] {
-	cursor: pointer;
-}
-
-.case-table thead th {
-	height: 40px;
-	padding: 0 12px;
-}
-
-.case-table tbody td {
-	height: 60px;
-	padding: 8px 12px;
-	white-space: nowrap;
-}
-
-.case-table tbody td:first-child strong {
-	display: block;
-	max-width: 220px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.case-table tbody td.case-next-task {
-	min-width: 230px;
-	max-width: 300px;
-	white-space: normal;
-}
-
-.case-next-task strong {
-	display: block;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.case-task-due {
-	color: var(--muted);
-	font-size: 12px;
-	white-space: nowrap;
-}
-
-.case-task-due.is-overdue {
-	color: var(--red-deep);
-	font-weight: 600;
-}
-
-.evidence-meter {
-	display: inline-block;
-	width: 64px;
-	height: 5px;
-	border-radius: 999px;
-	background: var(--line-strong);
-	overflow: hidden;
-	vertical-align: middle;
-}
-
-.evidence-meter i {
-	display: block;
-	height: 100%;
-	border-radius: inherit;
-	background: var(--blue);
-}
-
-.evidence-meter.is-complete i {
-	background: var(--green);
-}
-
-.evidence-percent {
-	margin-left: 7px;
-	color: var(--muted);
-	font-size: 11px;
 }
 
 /* 表格底部分页 */
@@ -988,100 +885,10 @@ button {
 	background: var(--surface-muted);
 }
 
-.task-list,
 .agent-list {
 	margin: 0;
 	padding: 0;
 	list-style: none;
-}
-
-.task-list li + li {
-	border-top: 1px solid var(--line-soft);
-}
-
-.task-list button {
-	display: flex;
-	align-items: flex-start;
-	gap: 9px;
-	width: 100%;
-	padding: 10px 0;
-	border: 0;
-	background: transparent;
-	text-align: left;
-	cursor: pointer;
-}
-
-.task-check {
-	flex: 0 0 15px;
-	width: 15px;
-	height: 15px;
-	margin-top: 2px;
-	border: 1.5px solid #cbd5e1;
-	border-radius: 4px;
-	background: var(--surface);
-}
-
-.task-check.danger {
-	border-color: #fca5a5;
-	background: var(--red-soft);
-}
-
-.task-check.warning {
-	border-color: #fcd34d;
-	background: var(--orange-soft);
-}
-
-.task-check.info {
-	border-color: #93c5fd;
-	background: var(--blue-soft);
-}
-
-.task-copy {
-	display: grid;
-	gap: 4px;
-	min-width: 0;
-}
-
-.task-copy strong {
-	color: var(--ink);
-	font-size: 12px;
-	font-weight: 500;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.task-meta {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.priority-tag {
-	padding: 1px 5px;
-	border-radius: 4px;
-	font-size: 10px;
-	line-height: 1.5;
-}
-
-.priority-high {
-	background: var(--red-soft);
-	color: var(--red-deep);
-}
-
-.priority-medium {
-	background: var(--orange-soft);
-	color: #b45309;
-}
-
-.priority-low {
-	background: var(--surface-muted);
-	color: #475569;
-}
-
-.task-meta time {
-	color: var(--muted-soft);
-	font-size: 10px;
 }
 
 .agent-item {
@@ -4178,30 +3985,6 @@ button {
 }
 
 @media (max-width: 900px) {
-	.case-shell {
-		grid-template-columns: 76px minmax(0, 1fr);
-	}
-
-	.case-sidebar {
-		align-items: center;
-		padding: 18px 8px 14px;
-	}
-
-	.case-nav {
-		width: 100%;
-	}
-
-	.case-nav-item {
-		justify-content: center;
-		padding: 0;
-		font-size: 0;
-	}
-
-	.case-nav-item.is-active::before {
-		top: 10px;
-		bottom: 10px;
-	}
-
 	#case-app {
 		padding: 20px 20px 32px;
 	}
@@ -4264,48 +4047,6 @@ button {
 }
 
 @media (max-width: 640px) {
-	.case-shell {
-		display: block;
-	}
-
-	.case-sidebar {
-		position: sticky;
-		top: var(--pcb-module-height);
-		z-index: 30;
-		flex-direction: row;
-		align-items: center;
-		gap: 8px;
-		height: auto;
-		padding: 10px 12px;
-		overflow: visible;
-	}
-
-	.case-nav {
-		display: flex;
-		gap: 4px;
-		overflow-x: auto;
-		padding: 0;
-	}
-
-	.case-nav-item {
-		flex: 0 0 auto;
-		min-height: 38px;
-		gap: 6px;
-		padding: 0 9px;
-		font-size: 12px;
-		white-space: nowrap;
-	}
-
-	.case-nav-item.is-active::before {
-		left: 10px;
-		right: 10px;
-		top: auto;
-		bottom: 0;
-		width: auto;
-		height: 3px;
-		border-radius: 2px 2px 0 0;
-	}
-
 	.case-topbar {
 		display: none;
 	}
@@ -4314,7 +4055,6 @@ button {
 		padding: 16px 14px 28px;
 	}
 
-	.dashboard-heading h1,
 	.global-page-title h1 {
 		font-size: 20px;
 	}
@@ -5138,5 +4878,402 @@ button {
 
 	.report-center-heading .global-search {
 		width: min(240px, 24vw);
+	}
+}
+
+.case-main > .case-workspace-toggle,
+.case-sidebar .case-workspace-close,
+.case-workspace-backdrop,
+.dashboard-actions .dashboard-new-case {
+	display: none;
+}
+
+.case-dashboard .dashboard-columns {
+	grid-template-columns: minmax(0, 1fr) 172px;
+}
+
+.case-dashboard .dashboard-section {
+	border-radius: 4px;
+	box-shadow: none;
+}
+
+.case-list-head {
+	padding: 0 12px;
+	min-height: 44px;
+}
+
+.dashboard-queue-filters {
+	gap: 16px;
+	flex-wrap: wrap;
+}
+
+.case-dashboard .queue-filter-button {
+	height: 40px;
+	padding: 0 2px;
+	border: 0;
+	border-radius: 0;
+	font-size: 13px;
+}
+
+.case-dashboard .queue-filter-button span {
+	min-width: auto;
+	padding: 0;
+	border-radius: 0;
+	background: transparent;
+	color: inherit;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.case-dashboard .queue-filter-button[aria-pressed="true"] {
+	box-shadow: inset 0 -2px currentColor;
+	color: var(--blue);
+	font-weight: 600;
+}
+
+.case-table {
+	min-width: 0;
+	table-layout: fixed;
+}
+
+.case-table .queue-defect-col { width: 24%; }
+.case-table .queue-stage-col { width: 13%; }
+.case-table .queue-owner-col { width: 12%; }
+.case-table .queue-task-owner-col { width: 12%; }
+.case-table .queue-due-col { width: 14%; }
+
+.case-table thead th {
+	height: 38px;
+	padding-inline: 14px;
+	text-align: left;
+	background: var(--pcb-sidebar-surface);
+}
+
+.case-table tbody td {
+	height: auto;
+	padding: 14px;
+	vertical-align: top;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.case-table td small {
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.case-table td .queue-identifiers {
+	color: var(--muted);
+	font-weight: 400;
+}
+
+.queue-case-link,
+.queue-task-link {
+	font-weight: 600;
+}
+
+.queue-case-link {
+	color: var(--ink);
+	font-size: 14px;
+}
+
+.queue-task-link {
+	color: var(--blue);
+}
+
+.queue-case-link:hover,
+.queue-task-link:hover {
+	text-decoration: underline;
+}
+
+.queue-mobile-label {
+	display: none;
+}
+
+.queue-task-due time {
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.case-table .queue-critical,
+.case-table .queue-overdue,
+.case-table .queue-task-due.is-overdue {
+	color: var(--red-deep);
+}
+
+.queue-task-heading {
+	margin: 0;
+	border-bottom: 1px solid var(--line);
+	padding: 9px 12px;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.priority-panel {
+	padding: 0;
+}
+
+.priority-panel .rail-heading {
+	margin: 0;
+	padding: 8px 12px 6px;
+}
+
+.rail-refresh {
+	border: 0;
+	padding: 4px 0;
+	background: transparent;
+	color: var(--blue);
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.priority-filters .queue-filter-button {
+	width: 100%;
+	justify-content: space-between;
+	padding-inline: 12px;
+	border-top: 1px solid var(--line);
+	color: var(--blue);
+}
+
+.priority-filters .queue-filter-button[aria-pressed="true"] {
+	background: var(--blue-soft);
+	box-shadow: none;
+}
+
+@media (max-width: 1080px) {
+	.case-dashboard .dashboard-columns {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.case-dashboard .dashboard-rail {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.priority-filters {
+		display: flex;
+		flex-wrap: wrap;
+	}
+
+	.priority-filters .queue-filter-button {
+		flex: 1 1 auto;
+		width: auto;
+		justify-content: flex-start;
+	}
+}
+
+@media (max-width: 980px) {
+	/* 窄屏保留同一份表格数据，按缺陷、阶段、任务和期限重新排布。 */
+	.case-table colgroup { display: none; }
+
+	.case-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.case-table,
+	.case-table tbody {
+		display: block;
+	}
+
+	.case-table tbody tr {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) max-content;
+		gap: 4px 10px;
+		padding: 11px 12px;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.case-table tbody tr:last-child {
+		border-bottom: 0;
+	}
+
+	.case-table tbody tr td {
+		padding: 0;
+		border-bottom: 0;
+	}
+
+	.queue-stage,
+	.queue-task-due {
+		text-align: right;
+		font-size: 12px;
+	}
+
+	.queue-case-owner,
+	.queue-next-task {
+		grid-column: 1 / -1;
+	}
+
+	.queue-case-owner {
+		color: var(--muted);
+		font-size: 12px;
+	}
+
+	.case-table td .queue-evidence,
+	.case-table td .queue-overdue {
+		display: inline;
+		margin-inline-start: 5px;
+	}
+
+	.case-table td .queue-updated {
+		display: none;
+	}
+
+	.case-table tbody tr .queue-next-task {
+		padding-top: 3px;
+	}
+
+	.queue-task-owner,
+	.queue-mobile-label {
+		font-size: 12px;
+	}
+
+	.queue-mobile-label {
+		display: inline;
+		color: var(--muted);
+	}
+
+	.queue-task-due .queue-mobile-label {
+		display: none;
+	}
+}
+
+@media (max-width: 760px) {
+	.case-shell {
+		display: block;
+	}
+
+	.case-shell .case-sidebar {
+		position: fixed;
+		z-index: 30;
+		top: var(--pcb-module-height);
+		left: 0;
+		width: var(--pcb-sidebar-drawer);
+		visibility: hidden;
+		transform: translateX(-100%);
+	}
+
+	.case-shell .case-sidebar.is-open {
+		visibility: visible;
+		transform: translateX(0);
+	}
+
+	.case-workspace-backdrop:not([hidden]) {
+		position: fixed;
+		inset: var(--pcb-module-height) 0 0;
+		z-index: 25;
+		display: block;
+		width: 100%;
+		padding: 0;
+		border: 0;
+		background: var(--pcb-drawer-overlay);
+	}
+
+	.case-main > .case-workspace-toggle {
+		position: absolute;
+		z-index: 10;
+		top: 12px;
+		left: var(--pcb-page-gutter);
+		display: inline-flex;
+	}
+
+	.case-sidebar .case-workspace-close {
+		display: inline-flex;
+	}
+
+	.case-main:not(.is-dashboard) {
+		padding-top: 54px;
+	}
+
+	.case-main.is-dashboard .dashboard-heading h1 {
+		min-height: 34px;
+		display: flex;
+		align-items: center;
+		padding-left: 46px;
+	}
+
+
+	.dashboard-actions .dashboard-new-case {
+		display: inline-flex;
+	}
+	.dashboard-actions .btn {
+		flex-shrink: 0;
+	}
+
+	.case-dashboard .dashboard-queue-filters {
+		gap: 7px;
+		overflow: visible;
+		padding: 0;
+	}
+
+	.case-dashboard .case-list-head {
+		gap: 4px 10px;
+		padding-block: 2px;
+	}
+}
+
+/* 案件列表使用与会话一致的页标题基线，搜索在窄屏进入第二行。 */
+.case-main.is-dashboard #case-app {
+	max-width: none;
+	padding: 0 0 32px;
+}
+
+.case-main.is-dashboard .dashboard-heading {
+	align-items: center;
+}
+
+.case-main.is-dashboard .dashboard-heading h1 {
+	line-height: 1.25;
+}
+
+.case-dashboard .dashboard-columns {
+	width: min(calc(100% - 2 * var(--pcb-page-gutter)), 1384px);
+	margin-inline: auto;
+}
+
+.case-dashboard .dashboard-section {
+	border-radius: var(--pcb-control-radius);
+}
+
+.queue-identifiers,
+.queue-updated {
+	font-variant-numeric: tabular-nums;
+}
+
+.priority-filters [data-filter="overdue"] span {
+	color: var(--red-deep);
+}
+
+.case-sidebar .case-workspace-close {
+	border-color: transparent;
+	background: transparent;
+}
+
+.case-sidebar .case-workspace-close:hover {
+	background: var(--pcb-hover);
+}
+
+@media (max-width: 900px) {
+	.case-main.is-dashboard .dashboard-heading {
+		align-items: flex-start;
+		padding-block: 12px;
+	}
+}
+
+@media (max-width: 760px) {
+	.case-main.is-dashboard .dashboard-heading h1 {
+		padding-left: 45px;
+	}
+
+	.case-main.is-dashboard .dashboard-actions .dashboard-new-case {
+		height: 38px;
+	}
+
+	.case-table tbody tr {
+		padding: 12px;
 	}
 }

@@ -42,8 +42,9 @@
 			this.sidebar.inert = this.narrowScreen.matches && collapsed;
 			this.main.inert = this.narrowScreen.matches && !collapsed;
 			this.collapseButton.setAttribute("aria-expanded", String(!collapsed));
-			this.collapseButton.setAttribute("aria-label", collapsed ? "展开会话导航" : "折叠会话导航");
-			this.collapseButton.title = collapsed ? "展开会话导航" : "折叠会话导航";
+			const sidebarAction = collapsed ? "展开会话导航" : this.narrowScreen.matches ? "收起会话导航" : "折叠会话导航";
+			this.collapseButton.setAttribute("aria-label", sidebarAction);
+			this.collapseButton.title = sidebarAction;
 			this.expandButton.setAttribute("aria-expanded", String(!collapsed));
 			if (moveFocus && collapsed && sidebarHadFocus) this.expandButton.focus();
 			else if (moveFocus && !collapsed) this.collapseButton.focus();
@@ -77,7 +78,7 @@
 			if (!sessions.length) {
 				const empty = document.createElement("p");
 				empty.className = "session-empty";
-				empty.textContent = "还没有对话记录\n开始一次新的质量排查吧";
+				empty.textContent = "暂无对话记录";
 				this.list.appendChild(empty);
 				return;
 			}
