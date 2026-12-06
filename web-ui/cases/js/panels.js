@@ -985,17 +985,34 @@ function closureForm(record) {
 
 function queryPanel(record, state) {
 	const results = state?.queryResults || [];
+	const queryStatus = state?.queryStatus || "";
+	const queryTotal = Number.isFinite(state?.queryTotal) && state.queryTotal > 0 ? state.queryTotal : results.length;
+	const queryTruncated = state?.queryTruncated === true;
 	const query = record.query || record.queryDefaults || {};
 	const source = state?.querySource ?? query.source ?? record.querySource ?? "";
 	const term = state?.queryTerm ?? query.term ?? "";
 	const from = state?.queryFrom ?? query.from ?? record.productionFrom ?? "";
 	const to = state?.queryTo ?? query.to ?? record.productionTo ?? "";
+	const resultState =
+		queryStatus === "running"
+			? emptyState("正在查询", "请稍候。")
+			: queryStatus === "failed"
+				? emptyState("查询失败", "请修改关键词或时间范围后重试。")
+				: queryStatus === "unavailable"
+					? emptyState("当前文件无法查询", "请先确认文件解析状态，或选择其他已解析文件。")
+					: queryStatus === "no_match"
+						? emptyState("没有符合条件的记录", "调整关键词或时间范围后重试。")
+						: state?.queryExecuted
+							? emptyState("没有查询结果", "选择案件文件并运行查询。")
+							: emptyState("选择案件文件并运行查询", "查询结果会先供核对，确认后才进入证据链。");
+	const resultSummary =
+		queryStatus === "ok" ? `${queryTotal} 条${queryTruncated ? `，已显示前 ${results.length} 条` : ""}` : "";
 	return `<section class="query-panel"><div class="panel-head"><div><h2>查询案件资料</h2><p class="subtle">筛选已载入文件中的文本和表格记录，确认后保存为案件证据。</p></div></div><form class="case-form query-form" data-form="query"><div class="form-grid">${formField(
 		"案件文件",
 		"source",
 		source,
 		{ type: "select", options: [["", "选择案件文件"]] },
-	)}${formField("关键词", "term", term, { placeholder: "输入设备、工序或批次关键词" })}${formField("开始时间", "from", from, { type: "datetime-local" })}${formField("结束时间", "to", to, { type: "datetime-local" })}</div><div class="form-actions">${button("运行查询", "run-query", { primary: true, icon: "search", type: "submit" })}</div></form>${results.length ? `<div class="query-results"><div class="section"><h3>查询结果</h3>${statusTag(`${results.length} 条`, "info")}</div><p class="subtle">来源文件：${text(state?.querySourceName, "案件附件")} · 条件：${text(term, "全部关键词")}${from ? ` · 起始 ${text(from)}` : ""}${to ? ` · 截止 ${text(to)}` : ""}</p><div class="table-wrap"><table class="data-table"><thead><tr><th>业务时间</th><th>行</th><th>记录</th><th></th></tr></thead><tbody>${results.map((item, index) => `<tr><td>${text(item.timestamp || item.date, "未记录")}</td><td>${text(item.line, "—")}</td><td>${text(item.text, "—")}</td><td>${button("确认并加入证据", "save-query-evidence", { icon: "plus", attrs: { "data-result-index": index } })}</td></tr>`).join("")}</tbody></table></div></div>` : state?.queryExecuted ? emptyState("没有符合条件的记录", "调整关键词或时间范围后重试。") : emptyState("选择案件文件并运行查询", "查询结果会先供核对，确认后才进入证据链。")}</section>`;
+	)}${formField("关键词", "term", term, { placeholder: "输入设备、工序或批次关键词" })}${formField("开始时间", "from", from, { type: "datetime-local" })}${formField("结束时间", "to", to, { type: "datetime-local" })}</div><div class="form-actions">${button("运行查询", "run-query", { primary: true, icon: "search", type: "submit" })}</div></form>${results.length ? `<div class="query-results"><div class="section"><h3>查询结果</h3>${statusTag(resultSummary, "info")}</div><p class="subtle">来源文件：${text(state?.querySourceName, "案件附件")} · 条件：${text(term, "全部关键词")}${from ? ` · 起始 ${text(from)}` : ""}${to ? ` · 截止 ${text(to)}` : ""}</p><div class="table-wrap"><table class="data-table"><thead><tr><th>业务时间</th><th>行</th><th>记录</th><th></th></tr></thead><tbody>${results.map((item, index) => `<tr><td>${text(item.timestamp || item.date, "未记录")}</td><td>${text(item.line, "—")}</td><td>${text(item.text, "—")}</td><td>${button("确认并加入证据", "save-query-evidence", { icon: "plus", attrs: { "data-result-index": index } })}</td></tr>`).join("")}</tbody></table></div></div>` : resultState}</section>`;
 }
 
 /** 根据当前页签渲染案件内容。控制器可在外层追加 queryPanel 或 modal。 */

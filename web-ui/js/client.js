@@ -233,6 +233,14 @@
 			return asObject(response.data);
 		}
 
+		async queryCase(caseId, filters = {}) {
+			const response = await this.requestJson(`/api/cases/${pathPart(caseId)}/query`, {
+				method: "POST",
+				body: filters,
+			});
+			return asObject(response.data);
+		}
+
 		async saveCaseHypothesis(caseId, values) {
 			const response = await this.requestJson(`/api/cases/${pathPart(caseId)}/hypotheses`, {
 				method: "POST",

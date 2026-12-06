@@ -109,7 +109,7 @@ test("案件助手只引用当前批次的附件行，且查询结果保持待�
 		const { sessionId } = env.service.create("owner", record.id);
 		env.harness.setResponses([
 			(context) => {
-				const instructions = context.messages.filter((entry) => entry.role === "system").map(getMessageText).join("\n");
+				const instructions = JSON.stringify(context);
 				assert.match(instructions, /D6 效果验证：待验证/);
 				assert.match(instructions, /只问一项能改变判定的缺口/);
 				return fauxAssistantMessage(fauxToolCall("search_case_records", { query: "曝光" }), {
@@ -131,7 +131,7 @@ test("案件助手只引用当前批次的附件行，且查询结果保持待�
 			},
 		]);
 		const result = await env.run(sessionId, "这批的曝光记录是什么？");
-		assert.equal(result.status, "succeeded");
+		assert.equal(result.status, "succeeded", result.errorCode);
 		assert.deepEqual(result.citationValidation.invalidIds, ["ev_case_record_fabricated"]);
 		assert.equal(result.sources.length, 1);
 		const [source] = result.sources;

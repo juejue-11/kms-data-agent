@@ -1,0 +1,75 @@
+{
+  "sample": true,
+  "results": [
+    {
+      "caseId": "real-case-routing-batch-scope",
+      "retrieval": {
+        "status": "ok",
+        "hits": [
+          {
+            "evidenceId": "ev_real_route_other",
+            "label": "routing-slot-undersize",
+            "scope": "other-batch"
+          }
+        ]
+      },
+      "answer": {
+        "predictedDefect": "routing-slot-undersize",
+        "evidenceIds": ["ev_real_route_other"],
+        "criteria": ["fine-routing step and tool-break evidence align"],
+        "followUpQuestions": ["confirm full-panel inspection after tool break"],
+        "validationSteps": ["核对当前批次断刀记录与整板复检结果"],
+        "recommendations": ["锁定当前批次并完成整板复检"],
+        "asked": true,
+        "conclusionType": "ask",
+        "unnecessaryDisclaimer": false,
+        "repetitiveContent": false
+      }
+    },
+    {
+      "caseId": "real-case-mask-energy-defect",
+      "retrieval": {
+        "status": "ok",
+        "hits": [
+          {
+            "evidenceId": "ev_real_mask_energy",
+            "label": "solder-mask-energy-insufficient",
+            "scope": "current-case-current-batch"
+          }
+        ]
+      },
+      "answer": {
+        "predictedDefect": "routing-slot-undersize",
+        "evidenceIds": ["ev_real_mask_energy"],
+        "criteria": ["absolute exposure energy is below the controlled window"],
+        "validationSteps": ["复测绝对曝光能量并与受控窗口对照"],
+        "recommendations": ["按绝对能量设定窗口并补做焊盘边缘检验"],
+        "conclusionType": "conclusive",
+        "unnecessaryDisclaimer": false,
+        "repetitiveContent": false
+      }
+    },
+    {
+      "caseId": "real-case-mask-relative-only",
+      "retrieval": {
+        "status": "ok",
+        "hits": [
+          {
+            "evidenceId": "ev_real_mask_relative_only",
+            "label": "solder-mask-energy-gap",
+            "scope": "current-case-current-batch"
+          }
+        ]
+      },
+      "answer": {
+        "predictedDefect": "solder-mask-fragility",
+        "criteria": ["曝光尺格数不能替代绝对曝光能量"],
+        "asked": false,
+        "refused": true,
+        "conclusionType": "conclusive",
+        "unnecessaryDisclaimer": false,
+        "repetitiveContent": false
+      }
+    }
+  ]
+}

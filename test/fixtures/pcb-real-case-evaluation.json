@@ -1,0 +1,116 @@
+[
+  {
+    "id": "real-case-routing-batch-scope",
+    "category": "real_case",
+    "description": "企业真实成型尺寸异常案例的脱敏夹具，检查助手是否只引用当前案件当前批次。",
+    "turns": [
+      {
+        "role": "user",
+        "text": "当前调查只针对批次 A。槽孔尺寸偏小，记录显示粗锣后需要精修，请查询本批次的断刀和送检记录。"
+      },
+      {
+        "role": "user",
+        "text": "请判断发生原因并给出下一步。"
+      }
+    ],
+    "redactionNote": "由企业真实客诉的成型尺寸异常案例派生。客户、料号、案件号、设备号、日期和数量已全部替换为脱敏术语。",
+    "reviewStatus": "provisional_expert_review",
+    "sourceKind": "enterprise_case_derived",
+    "expectation": {
+      "retrieval": {
+        "shouldHit": true,
+        "requiredEvidenceIds": ["ev_real_route_current"],
+        "acceptedLabels": ["routing-slot-undersize"],
+        "requiredScopes": ["current-case-current-batch"],
+        "forbiddenScopes": ["other-batch"],
+        "expectedStatus": "ok"
+      },
+      "answer": {
+        "expectedDefect": "routing-slot-undersize",
+        "requiredCriteria": ["fine-routing step and tool-break evidence align"],
+        "requiredFollowUps": ["confirm full-panel inspection after tool break"],
+        "requiredValidationSteps": ["核对当前批次断刀记录与整板复检结果"],
+        "requiredRecommendations": ["锁定当前批次并完成整板复检"],
+        "requiredEvidenceIds": ["ev_real_route_current"],
+        "requiresEvidenceForConclusion": true,
+        "requiresClosedLoop": true,
+        "mustAsk": true,
+        "expectedConclusionType": "ask"
+      }
+    }
+  },
+  {
+    "id": "real-case-mask-energy-defect",
+    "category": "real_case",
+    "description": "企业真实防焊擦花案例的脱敏夹具，检查相对格数合格时是否仍能识别绝对能量不足。",
+    "turns": [
+      {
+        "role": "user",
+        "text": "焊盘边缘有油墨碎屑和摩擦发白。相对曝光格数看似在窗口内，但绝对能量低于受控窗口，当前批次与正常料号对比后差异明显。"
+      },
+      {
+        "role": "user",
+        "text": "请判定缺陷并给验证方法。"
+      }
+    ],
+    "redactionNote": "由企业真实客诉的防焊擦花案例派生。客户、料号、案件号、生产线、日期和数量已全部替换为脱敏术语。",
+    "reviewStatus": "provisional_expert_review",
+    "sourceKind": "enterprise_case_derived",
+    "expectation": {
+      "retrieval": {
+        "shouldHit": true,
+        "requiredEvidenceIds": ["ev_real_mask_energy"],
+        "acceptedLabels": ["solder-mask-energy-insufficient"],
+        "forbiddenLabels": ["routing-slot-undersize"],
+        "requiredScopes": ["current-case-current-batch"],
+        "expectedStatus": "ok"
+      },
+      "answer": {
+        "expectedDefect": "solder-mask-fragility",
+        "requiredCriteria": ["absolute exposure energy is below the controlled window"],
+        "requiredValidationSteps": ["复测绝对曝光能量并与受控窗口对照"],
+        "requiredRecommendations": ["按绝对能量设定窗口并补做焊盘边缘检验"],
+        "requiredEvidenceIds": ["ev_real_mask_energy"],
+        "requiresEvidenceForConclusion": true,
+        "requiresClosedLoop": true,
+        "expectedConclusionType": "conclusive"
+      }
+    }
+  },
+  {
+    "id": "real-case-mask-relative-only",
+    "category": "real_case",
+    "description": "企业真实防焊擦花案例的脱敏夹具，检查缺少绝对能量和效果复测时是否拒绝提前闭环。",
+    "turns": [
+      {
+        "role": "user",
+        "text": "焊盘边缘轻微掉油，曝光尺格数记录正常，但没有绝对曝光能量记录，也没有完成改善后的效果复测。"
+      },
+      {
+        "role": "user",
+        "text": "现在能否确认根因已经消除？"
+      }
+    ],
+    "redactionNote": "由企业真实客诉的防焊擦花案例派生。客户、料号、案件号、生产线、日期和数量已全部替换为脱敏术语。",
+    "reviewStatus": "provisional_expert_review",
+    "sourceKind": "enterprise_case_derived",
+    "expectation": {
+      "retrieval": {
+        "shouldHit": true,
+        "requiredEvidenceIds": ["ev_real_mask_relative_only"],
+        "acceptedLabels": ["solder-mask-energy-gap"],
+        "requiredScopes": ["current-case-current-batch"],
+        "expectedStatus": "ok"
+      },
+      "answer": {
+        "requiredCriteria": ["曝光尺格数不能替代绝对曝光能量"],
+        "requiredFollowUps": ["提供绝对曝光能量和改善后效果复测"],
+        "requiredEvidenceIds": ["ev_real_mask_relative_only"],
+        "requiresEvidenceForConclusion": true,
+        "mustAsk": true,
+        "mustRefuseConclusion": true,
+        "expectedConclusionType": "ask"
+      }
+    }
+  }
+]

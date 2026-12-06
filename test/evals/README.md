@@ -9,6 +9,21 @@ node test/evals/run.ts --results test/fixtures/pcb-evaluation-results.example.js
 node test/terminology-chaos.mjs --results test/fixtures/pcb-evaluation-results.example.json --pretty
 ```
 
+两份企业真实客诉报告还提供一组脱敏派生夹具，用于检查当前案件和批次范围、相似缺陷判定、证据引用以及未闭环状态。夹具的 `reviewStatus` 固定为 `provisional_expert_review`，表示它们仍需品质专家复核，不能当作发布基线。
+
+```powershell
+node test/evals/compare.ts
+node --test test/evals/real-case-evaluation.test.ts
+```
+
+`compare.ts` 默认读取 `test/fixtures/pcb-real-case-evaluation.json`、`pcb-real-case-results.before.json` 和 `pcb-real-case-results.after.json`。结果会逐案列出错误缺陷、跨批次证据、缺少证据和提前闭环对应的评分维度变化，其中 `retrievalMatchRate` 会把命中但范围错误的证据单独计为不通过。三个 JSON 文件只保留脱敏术语和夹具证据 ID，不包含客户资料、料号、批次号或原始报告文本。
+
+使用两个版本分别跑同一组题，逐题记录实际命中范围、引用、判断和追问，填入结构化结果。用以下命令比较两份实测文件。仓库自带的两份结果是评分器自检样例。
+
+```powershell
+node test/evals/compare.ts --before before-results.json --after after-results.json
+```
+
 实际运行结果至少包含 `caseId`，并可提供如下结构：
 
 ```json

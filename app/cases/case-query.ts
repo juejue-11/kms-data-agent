@@ -130,16 +130,20 @@ function fieldValue(fields: Record<string, string> | undefined, names: Set<strin
 	return "";
 }
 
-function recordBatch(attachment: CaseAttachment, record: CaseAttachmentRecord): string {
+function recordBatch(record: CaseAttachmentRecord): string {
+	// CSV 的附件摘要来自第一条数据，不能据此推断其他行的批次。
 	return (
 		fieldValue(record.fields, BATCH_FIELD_NAMES) ||
-		fieldValue(attachment.fields, BATCH_FIELD_NAMES) ||
-		text(record.text.match(/(?:批次|批号|batch(?:\s*no)?|lot(?:\s*no)?)\s*[:：#]?\s*([A-Za-z0-9_-]+)/i)?.[1])
+		text(
+			record.text.match(
+				/(?:批次号|批次|批号|\b(?:batch|lot)(?:\s*no\.?)?)(?:\s*[:：#]\s*|\s+)([A-Za-z0-9_-]+)/i,
+			)?.[1],
+		)
 	);
 }
 
 function recordTime(record: CaseAttachmentRecord): string {
-	return text(record.timestamp) || text((record as Record<string, unknown>).date);
+	return text(record.timestamp) || text("date" in record ? record.date : undefined);
 }
 
 function isReportAttachment(attachment: CaseAttachment): boolean {
@@ -161,26 +165,6 @@ function withinTime(record: CaseAttachmentRecord, from: number, to: number): boo
 	if (from === -Infinity && to === Infinity) return true;
 	const timestamp = Date.parse(recordTime(record));
 	return Number.isFinite(timestamp) && timestamp >= from && timestamp <= to;
-}
-
-function attachmentHasMixedBatches(attachment: CaseAttachment, records: CaseAttachmentRecord[]): boolean {
-	const batches = new Set(records.map((record) => normalized(recordBatch(attachment, record))).filter(Boolean));
-	return batches.size > 1;
-}
-
-function matchesBatch(
-	attachment: CaseAttachment,
-	record: CaseAttachmentRecord,
-	batch: string | undefined,
-	scope: CaseQueryScope,
-	mixedBatch: boolean,
-): boolean {
-	if (!batch) return true;
-	const value = normalized(recordBatch(attachment, record));
-	if (value) return value === normalized(batch);
-	// 助手遇到同一文件混有多个批次时，未知批次的记录不能被误归入当前案件。
-	if (scope === "assistant" && mixedBatch) return false;
-	return scope !== "assistant";
 }
 
 function resultFor(attachment: CaseAttachment, record: CaseAttachmentRecord): CaseQueryHit {
@@ -207,7 +191,7 @@ function resultFor(attachment: CaseAttachment, record: CaseAttachmentRecord): Ca
 export function searchCaseAttachments(caseRecord: ComplaintCase, request: CaseQueryRequest = {}): CaseQueryResponse {
 	const { filters, from, to, limit } = queryFilters(request);
 	const attachments = Array.isArray(caseRecord.attachments) ? caseRecord.attachments : [];
-	if (filters.scope === "assistant" && !text(caseRecord.batch) && !filters.batch) {
+	if (filters.scope === "assistant" && !text(caseRecord.batch)) {
 		return {
 			status: "unavailable",
 			filters,
@@ -255,15 +239,19 @@ export function searchCaseAttachments(caseRecord: ComplaintCase, request: CaseQu
 			unavailableReason: "no_parsed_attachments",
 		};
 	}
-	const effectiveBatch = filters.batch || (filters.scope === "assistant" ? text(caseRecord.batch) : undefined);
+	const effectiveBatch = filters.scope === "assistant" ? text(caseRecord.batch) : filters.batch;
 	const hits = parsed.flatMap(({ attachment, records }) => {
-		const mixedBatch = attachmentHasMixedBatches(attachment, records);
+		// 单一案件附件若没有任何行记录批次，就把文件视为当前案件资料；含批次列的文件必须逐行精确匹配。
+		const hasExplicitBatches = records.some((record) => recordBatch(record));
 		return records
 			.filter(
 				(record) =>
 					containsTerm(record, filters.term) &&
 					withinTime(record, from, to) &&
-					matchesBatch(attachment, record, effectiveBatch, filters.scope, mixedBatch),
+					(!effectiveBatch ||
+						(recordBatch(record)
+							? normalized(recordBatch(record)) === normalized(effectiveBatch)
+							: !hasExplicitBatches)),
 			)
 			.map((record) => resultFor(attachment, record));
 	});

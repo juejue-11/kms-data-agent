@@ -71,6 +71,8 @@ try {
 			if (!isRelativeJavaScriptSpecifier(node.text)) return;
 			// PCB 检索适配器保留真实 JavaScript 实现，仅在配有类型声明时允许这一处导入。
 			if (resolve(dirname(file), node.text) === resolve("rag/retrieve.js") && existsSync("rag/retrieve.d.ts")) return;
+			// 客诉工作区在 TypeScript 导出工具里复用带类型声明的浏览器视图。
+			if (resolve(dirname(file), node.text) === resolve("web-ui/cases/js/panels.js") && existsSync("web-ui/cases/js/panels.d.ts")) return;
 			const { line, character } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
 			failures.push(`${relative(".", file)}:${line + 1}:${character + 1}: ${node.text}`);
 		}

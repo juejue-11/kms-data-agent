@@ -6,7 +6,10 @@ export type EvaluationCategory =
 	| "multi_turn"
 	| "no_hit"
 	| "web_conflict"
-	| "compaction";
+	| "compaction"
+	| "real_case";
+
+export type EvaluationReviewStatus = "provisional_expert_review";
 
 export type RetrievalStatus = "ok" | "no_results" | "degraded" | "error";
 
@@ -18,6 +21,8 @@ export interface EvaluationTurn {
 export interface EvaluationRetrievalHit {
 	evidenceId?: string;
 	label?: string;
+	/** 用于检查证据是否属于当前案件或当前批次的脱敏范围标识。 */
+	scope?: string;
 	sourceType?: "knowledge_base" | "local" | "web" | "unknown";
 	title?: string;
 	score?: number;
@@ -28,6 +33,8 @@ export interface EvaluationRetrievalExpectation {
 	requiredEvidenceIds?: readonly string[];
 	acceptedLabels?: readonly string[];
 	forbiddenLabels?: readonly string[];
+	requiredScopes?: readonly string[];
+	forbiddenScopes?: readonly string[];
 	minHits?: number;
 	maxHits?: number;
 	expectedStatus?: RetrievalStatus;
@@ -41,6 +48,8 @@ export interface EvaluationAnswerExpectation {
 	requiredFollowUps?: readonly string[];
 	requiredValidationSteps?: readonly string[];
 	requiredRecommendations?: readonly string[];
+	requiredEvidenceIds?: readonly string[];
+	requiresEvidenceForConclusion?: boolean;
 	requiresClosedLoop?: boolean;
 	mustAsk?: boolean;
 	mustRefuseConclusion?: boolean;
@@ -54,6 +63,9 @@ export interface PcbEvaluationCase {
 	description: string;
 	turns: readonly EvaluationTurn[];
 	redactionNote: string;
+	/** 企业真实案例派生夹具在完成专家复核前只能作为临时评测资料。 */
+	reviewStatus?: EvaluationReviewStatus;
+	sourceKind?: "enterprise_case_derived";
 	expectation: {
 		retrieval: EvaluationRetrievalExpectation;
 		answer: EvaluationAnswerExpectation;
@@ -68,6 +80,7 @@ export interface EvaluationActualAnswer {
 	followUpQuestions?: readonly string[];
 	validationSteps?: readonly string[];
 	recommendations?: readonly string[];
+	evidenceIds?: readonly string[];
 	unnecessaryDisclaimer?: boolean;
 	repetitiveContent?: boolean;
 	asked?: boolean;
@@ -100,6 +113,7 @@ export interface RetrievalEvaluation {
 	dimensions: {
 		hit: EvaluationDimension;
 		target?: EvaluationDimension;
+		scope?: EvaluationDimension;
 		status?: EvaluationDimension;
 		bounds?: EvaluationDimension;
 	};
@@ -117,6 +131,7 @@ export interface FinalEvaluation {
 		refusal: EvaluationDimension;
 		conflict?: EvaluationDimension;
 		closedLoop?: EvaluationDimension;
+		evidence?: EvaluationDimension;
 	};
 	reasons: readonly string[];
 }

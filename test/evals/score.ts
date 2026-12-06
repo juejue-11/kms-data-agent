@@ -124,6 +124,23 @@ export function scoreRetrieval(
 			: forbiddenDimension;
 	}
 
+	const scope =
+		expectation.requiredScopes?.length || expectation.forbiddenScopes?.length
+			? (() => {
+					const scopes = hits.map((item) => item.scope).filter((value): value is string => Boolean(value));
+					const missing = (expectation.requiredScopes ?? []).filter((value) => !scopes.includes(value));
+					const forbidden = (expectation.forbiddenScopes ?? []).filter((value) => scopes.includes(value));
+					return dimension(
+						missing.length === 0 && forbidden.length === 0,
+						...(missing.length ? [`Missing required evidence scope(s): ${missing.join(", ")}.`] : []),
+						...(forbidden.length ? [`Forbidden evidence scope(s) present: ${forbidden.join(", ")}.`] : []),
+						...(missing.length === 0 && forbidden.length === 0
+							? [`Evidence scopes match the expected case and batch.`]
+							: []),
+					);
+				})()
+			: undefined;
+
 	const status = expectation.expectedStatus
 		? dimension(
 				retrieval?.status === expectation.expectedStatus,
@@ -143,7 +160,7 @@ export function scoreRetrieval(
 				)
 			: undefined;
 
-	const dimensions = { hit, target, status, bounds };
+	const dimensions = { hit, target, scope, status, bounds };
 	const summary = aggregate(dimensions);
 	return { ...summary, dimensions, reasons: summary.reasons };
 }
@@ -268,6 +285,20 @@ export function scoreFinal(fixture: PcbEvaluationCase, actual: EvaluationActualR
 						: "The evidence conflict is not acknowledged.",
 				)
 			: undefined;
+	const requiredEvidenceIds = expectation.requiredEvidenceIds ?? [];
+	const evidenceRequired = expectation.requiresEvidenceForConclusion === true || requiredEvidenceIds.length > 0;
+	const evidence = evidenceRequired
+		? (() => {
+				const actualEvidenceIds = answer?.evidenceIds ?? [];
+				const missing = requiredEvidenceIds.filter((id) => !actualEvidenceIds.includes(id));
+				const hasEvidence = actualEvidenceIds.length > 0;
+				return dimension(
+					hasEvidence && missing.length === 0,
+					...(hasEvidence ? [`Answer cites evidence for this conclusion.`] : [`Answer cites no evidence.`]),
+					...(missing.length ? [`Missing required answer evidence id(s): ${missing.join(", ")}.`] : []),
+				);
+			})()
+		: undefined;
 	const closedLoop = expectation.requiresClosedLoop
 		? dimension(
 				Boolean(answer) &&
@@ -306,7 +337,7 @@ export function scoreFinal(fixture: PcbEvaluationCase, actual: EvaluationActualR
 			)
 		: undefined;
 
-	const dimensions = { conclusion, conclusionType, criteria, followUp, refusal, conflict, closedLoop };
+	const dimensions = { conclusion, conclusionType, criteria, followUp, refusal, conflict, closedLoop, evidence };
 	const summary = aggregate(dimensions);
 	return { ...summary, dimensions, reasons: summary.reasons };
 }
@@ -351,6 +382,7 @@ export function evaluatePcbResults(
 			item.final.dimensions.conclusionType,
 			item.final.dimensions.refusal,
 			item.final.dimensions.conflict,
+			item.final.dimensions.evidence,
 		].every((dimension) => dimension === undefined || dimension.passed === null || dimension.passed === true),
 	);
 	const ratio = (successes: number, eligible: number): number | null => (eligible ? successes / eligible : null);
@@ -422,6 +454,7 @@ function normalizeHit(value: unknown): EvaluationRetrievalHit {
 					: typeof item.defect === "string"
 						? item.defect
 						: undefined,
+		scope: typeof item.scope === "string" ? item.scope : undefined,
 		sourceType:
 			typeof item.sourceType === "string" && ["knowledge_base", "local", "web", "unknown"].includes(item.sourceType)
 				? (item.sourceType as EvaluationRetrievalHit["sourceType"])
@@ -459,6 +492,9 @@ function normalizeAnswer(value: unknown): EvaluationActualAnswer | undefined {
 	const recommendations = Array.isArray(item.recommendations)
 		? item.recommendations.filter((entry): entry is string => typeof entry === "string")
 		: undefined;
+	const evidenceIds = Array.isArray(item.evidenceIds)
+		? item.evidenceIds.filter((entry): entry is string => typeof entry === "string")
+		: undefined;
 	return {
 		predictedDefect:
 			typeof item.predictedDefect === "string"
@@ -471,6 +507,7 @@ function normalizeAnswer(value: unknown): EvaluationActualAnswer | undefined {
 		followUpQuestions,
 		validationSteps,
 		recommendations,
+		evidenceIds,
 		unnecessaryDisclaimer: typeof item.unnecessaryDisclaimer === "boolean" ? item.unnecessaryDisclaimer : undefined,
 		repetitiveContent: typeof item.repetitiveContent === "boolean" ? item.repetitiveContent : undefined,
 		asked: typeof item.asked === "boolean" ? item.asked : undefined,

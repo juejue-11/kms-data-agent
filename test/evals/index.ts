@@ -1,4 +1,6 @@
 /** 离线 PCB 评测的统一入口：导出固定夹具、评分器、术语样例及其结构类型。 */
+
+export { comparePcbResults } from "./compare.ts";
 export { getPcbEvaluationCase, PCB_EVALUATION_CASES } from "./fixtures.ts";
 export {
 	type EvaluationReportOptions,
@@ -18,6 +20,7 @@ export type {
 	EvaluationReport,
 	EvaluationRetrievalExpectation,
 	EvaluationRetrievalHit,
+	EvaluationReviewStatus,
 	EvaluationTurn,
 	FinalEvaluation,
 	PcbEvaluationCase,

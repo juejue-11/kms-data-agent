@@ -51,7 +51,16 @@ class FakeElement {
 	maxHeight = "160px";
 	lastScrollTo: { top: number; behavior?: string } | null = null;
 	readonly dataset: Record<string, string> = {};
-	readonly style: Record<string, string> = {};
+	readonly style: Record<string, string | ((property: string, value: string) => void)> & {
+		setProperty: (property: string, value: string) => void;
+	} = Object.assign(
+		{},
+		{
+			setProperty: (property: string, value: string) => {
+				this.style[property] = value;
+			},
+		},
+	);
 	readonly classList = new FakeClassList();
 	readonly children: FakeElement[] = [];
 	private parent: FakeElement | null = null;
@@ -335,7 +344,9 @@ async function loadWebHarness(): Promise<WebHarness> {
 		"evidence-preview-link",
 		"chat-case-context",
 		"chat-case-name",
+		"chat-case-validation",
 		"chat-case-link",
+		"upload-evidence-link",
 		"case-hypothesis-dialog",
 		"case-hypothesis-form",
 		"case-hypothesis-target",
@@ -632,7 +643,9 @@ for (const history of [false, true]) {
 			assert.equal(harness.chatBox.querySelector(".sources"), null);
 			assert.equal(harness.chatBox.querySelector(".source-preview-trigger"), null);
 			if (status === "invalid") {
-				assert.match(harness.chatBox.querySelector(".citation-warning")?.textContent || "", /ev_missing/);
+				const warning = harness.chatBox.querySelector(".citation-warning")?.textContent || "";
+				assert.match(warning, /部分引用无法核对/);
+				assert.doesNotMatch(warning, /ev_missing/);
 			} else assert.equal(harness.chatBox.querySelector(".citation-warning"), null);
 		});
 	}
@@ -821,12 +834,12 @@ test("browser keeps the jump button in the composer flow above the input area", 
 	assert.match(css, /\.jump-to-latest\s*\{[^}]*align-self:\s*center/s);
 });
 
-test("browser makes only the jump button opaque while the composer overlay stays transparent", async () => {
+test("browser anchors the composer and keeps the jump button clickable", async () => {
 	const css = await readFile(new URL("../../web-ui/css/style.css", import.meta.url), "utf8");
-	const composerRule = css.match(/\.composer-region\s*\{[^}]*\}/s)?.[0] || "";
+	const composerRule = css.match(/^\.composer-region\s*\{[^}]*\}/m)?.[0] || "";
 	assert.match(composerRule, /position:\s*absolute/);
-	assert.match(composerRule, /background:\s*transparent/);
 	assert.match(composerRule, /pointer-events:\s*none/);
+	assert.match(composerRule, /background:\s*var\(--pcb-canvas\)/);
 	assert.match(
 		css,
 		/\.composer-region\s*>\s*\.jump-to-latest\s*,\s*\.composer-region\s*>\s*\.input-area\s*\{[^}]*pointer-events:\s*auto/s,
@@ -843,7 +856,7 @@ test("browser reserves the composer overlay height so the last message stays vis
 	harness.chatBox.lastScrollTo = null;
 	harness.composerRegion.offsetHeight = 180;
 	harness.triggerComposerResize();
-	assert.equal(harness.chatBox.style.paddingBottom, "192px");
+	assert.equal(harness.chatBox.style["--chat-composer-space"], "192px");
 	const scrollToLatest = harness.chatBox.lastScrollTo as { top: number } | null;
 	assert.notEqual(scrollToLatest, null);
 	assert.equal(scrollToLatest?.top, 800);
@@ -852,7 +865,7 @@ test("browser reserves the composer overlay height so the last message stays vis
 	harness.state.isFollowing = false;
 	harness.composerRegion.offsetHeight = 320;
 	harness.triggerComposerResize();
-	assert.equal(harness.chatBox.style.paddingBottom, "332px");
+	assert.equal(harness.chatBox.style["--chat-composer-space"], "332px");
 	assert.equal(harness.chatBox.lastScrollTo, null);
 });
 

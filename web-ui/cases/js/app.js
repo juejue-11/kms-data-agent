@@ -45,6 +45,9 @@ const state = {
 	uploading: [],
 	queryResults: null,
 	queryExecuted: false,
+	queryStatus: "",
+	queryTotal: 0,
+	queryTruncated: false,
 	querySource: "",
 	queryTerm: "",
 	queryFrom: "",
@@ -87,6 +90,7 @@ const state = {
 	error: "",
 };
 let toastTimer;
+let globalQuery;
 
 // 侧边栏高亮的唯一来源是当前路由：所有菜单共享 /cases 前缀，因此按 view 参数精确匹配。
 function activeNavigationView() {
@@ -969,13 +973,41 @@ function renderQueryWorkbench() {
 		0,
 	);
 	const keyword = state.queryKeyword.trim();
-	const matched = keyword
-		? records.filter((record) =>
-				String(record.text || "")
-					.toLocaleLowerCase()
-					.includes(keyword.toLocaleLowerCase()),
-			)
-		: records;
+	const matchKey = keyword && activeCase && attachment ? JSON.stringify([activeCase.id, attachment.id, keyword]) : "";
+	if (matchKey && globalQuery?.key !== matchKey) {
+		clearTimeout(globalQuery?.timer);
+		const query = { key: matchKey, results: [], status: "running" };
+		globalQuery = query;
+		query.timer = setTimeout(async () => {
+			try {
+				const response = await api(`/api/cases/${encodeURIComponent(activeCase.id)}/query`, {
+					method: "POST",
+					body: JSON.stringify({ attachmentId: attachment.id, term: keyword, limit: 100 }),
+				});
+				query.status = response.status;
+				query.results = response.results.map((hit) => ({
+					line: hit.row,
+					timestamp: hit.businessTime,
+					text: hit.text,
+				}));
+			} catch {
+				query.status = "failed";
+			}
+			if (query === globalQuery && state.view === "query" && !state.current) {
+				// 只重绘结果，保留用户正在编辑的关键词与光标位置。
+				const input = document.activeElement?.matches('[data-filter="query-keyword"]')
+					? document.activeElement
+					: null;
+				const scope = input?.dataset.scope;
+				const caret = input?.selectionStart;
+				renderGlobalWorkspace();
+				const next = scope ? root.querySelector(`[data-filter="query-keyword"][data-scope="${scope}"]`) : null;
+				next?.focus();
+				if (next && caret != null) next.setSelectionRange(caret, caret);
+			}
+		}, 200);
+	}
+	const matched = matchKey ? globalQuery.results : records;
 	const visibleRecords = matched
 		.filter((record) => {
 			if (state.queryFilter === "d4") return queryStageOf(record.text) === "D4 根本原因";
@@ -1026,13 +1058,18 @@ function renderQueryWorkbench() {
 				? "暂不支持解析"
 				: "待解析";
 	const fileName = attachment ? shortFileName(attachment.name, 30) : "";
-	const emptyText = !attachments.length
-		? "当前案件尚无载入文件"
-		: !records.length
-			? "当前文件尚无结构化记录"
-			: keyword
-				? "没有匹配关键词的记录"
-				: "当前筛选下没有记录";
+	const emptyText =
+		matchKey && globalQuery.status === "running"
+			? "正在查询案件记录…"
+			: matchKey && globalQuery.status === "failed"
+				? "查询失败，请修改关键词后重试。"
+				: !attachments.length
+					? "当前案件尚无载入文件"
+					: !records.length
+						? "当前文件尚无结构化记录"
+						: keyword
+							? "没有匹配关键词的记录"
+							: "当前筛选下没有记录";
 	return `<section class="global-workspace view-query query-v2">
 		<header class="global-heading query-v2-heading"><div class="query-v2-heading-copy"><h1>数据查询</h1><p>从案件文件进入记录筛选，并将命中内容一键加入证据链。</p></div><div class="global-header-tools"><span class="global-total"><strong>${records.length}</strong> 条记录</span><label class="global-search">${icon("search", 15)}<input type="search" data-filter="query-keyword" data-scope="header" value="${e(state.queryKeyword)}" placeholder="搜索文件或记录内容"></label></div></header>
 		<div class="query-v2-badges"><span class="query-v2-badge is-blue">案件文件 <b>${attachments.length}</b></span><span class="query-v2-badge is-green">可解析 <b>${parsedCount}</b></span><span class="query-v2-badge is-amber">暂不支持解析 <b>${unsupportedCount}</b></span><span class="query-v2-badge is-purple">已载入记录 <b>${recordTotal}</b></span></div>
@@ -1670,26 +1707,50 @@ async function submit(form) {
 		const from = values.from ? Date.parse(values.from) : -Infinity;
 		const to = values.to ? Date.parse(values.to) : Infinity;
 		if (from > to) throw new Error("开始时间不能晚于结束时间");
-		const hasTimeFilter = Boolean(values.from || values.to);
-		const term = (values.term || "").trim().toLocaleLowerCase();
 		state.querySource = source.id;
 		state.querySourceName = source.name;
 		state.queryTerm = values.term || "";
 		state.queryFrom = values.from || "";
 		state.queryTo = values.to || "";
 		state.queryExecuted = true;
-		state.queryResults = (source.records || []).filter((record) => {
-			const timestamp = Date.parse(record.timestamp || record.date || "");
-			const matchesTime = !hasTimeFilter || (Number.isFinite(timestamp) && timestamp >= from && timestamp <= to);
-			return (
-				(!term ||
-					String(record.text || "")
-						.toLocaleLowerCase()
-						.includes(term)) &&
-				matchesTime
-			);
-		});
-		return render();
+		state.queryStatus = "running";
+		state.queryResults = [];
+		state.queryTotal = 0;
+		state.queryTruncated = false;
+		setBusy(true);
+		render();
+		try {
+			const response = await api(`/api/cases/${encodeURIComponent(state.current.id)}/query`, {
+				method: "POST",
+				body: JSON.stringify({
+					attachmentId: source.id,
+					term: values.term || "",
+					from: values.from ? new Date(from).toISOString() : "",
+					to: values.to ? new Date(to).toISOString() : "",
+					scope: "case",
+					limit: 50,
+				}),
+			});
+			state.queryStatus = String(response?.status || "no_match");
+			state.queryTotal = Number(response?.total || 0);
+			state.queryTruncated = Boolean(response?.truncated);
+			state.queryResults = Array.isArray(response?.results)
+				? response.results.map((item) => ({
+						...item,
+						attachmentId: item?.source?.attachmentId || source.id,
+						line: item?.row ?? item?.line,
+						timestamp: item?.businessTime || item?.timestamp || item?.date || "",
+						sourceName: item?.source?.name || source.name,
+						sourceLocation: item?.source?.location || source.location || "",
+					}))
+				: [];
+		} catch (error) {
+			state.queryStatus = "failed";
+			throw error;
+		} finally {
+			setBusy(false);
+			render();
+		}
 	}
 	if (form.dataset.form === "report") {
 		const report = await createReportFromValues(state.current, values);
@@ -1710,24 +1771,28 @@ function setBusy(value) {
 async function addQueryEvidence(index) {
 	const result = state.queryResults?.[index];
 	if (!result) throw new Error("查询结果已变化，请重新执行查询");
-	const source = state.current.attachments?.find((item) => item.id === state.querySource);
+	const sourceId = result.attachmentId || result.source?.attachmentId || state.querySource;
+	const source = state.current.attachments?.find((item) => item.id === sourceId);
 	if (!source) throw new Error("来源文件不存在");
+	const row = Number(result.row ?? result.line) || 0;
+	const businessTime = result.businessTime || result.timestamp || result.date || "";
 	const evidence = {
 		id: newId(),
 		title: String(result.text || "").slice(0, 120),
 		kind: source.kind || "文件记录",
-		source: source.name,
-		location: (source.location || "") + (result.line ? ` · 第 ${result.line} 行` : ""),
-		date: result.timestamp || result.date || "",
+		source: result.sourceName || result.source?.name || source.name,
+		location:
+			result.sourceLocation || result.source?.location || (source.location || "") + (row ? ` · 第 ${row} 行` : ""),
+		date: businessTime,
 		excerpt: String(result.text || ""),
-		attachmentId: source.id,
+		attachmentId: sourceId,
 		strength: "A",
 		status: "pending",
 		querySnapshot: {
-			sourceAttachmentId: source.id,
-			sourceName: source.name,
+			sourceAttachmentId: sourceId,
+			sourceName: result.sourceName || result.source?.name || source.name,
 			filters: { keyword: state.queryTerm, from: state.queryFrom, to: state.queryTo },
-			row: result.line ?? null,
+			row: row || null,
 		},
 	};
 	await api(`/api/cases/${encodeURIComponent(state.current.id)}`, {
@@ -2151,6 +2216,9 @@ root.addEventListener("click", async (event) => {
 			setRoute(view, state.current.id);
 			state.queryResults = null;
 			state.queryExecuted = false;
+			state.queryStatus = "";
+			state.queryTotal = 0;
+			state.queryTruncated = false;
 			state.form = "";
 			state.formHtml = "";
 			state.queryOpen = false;
@@ -2405,6 +2473,8 @@ root.addEventListener("drop", async (event) => {
 });
 
 async function bootstrap() {
+	clearTimeout(globalQuery?.timer);
+	globalQuery = undefined;
 	const params = new URLSearchParams(window.location.search);
 	const requestedView = params.get("view") || "dashboard";
 	state.view = requestedView in viewTabs || requestedView === "knowledge" ? requestedView : "dashboard";
