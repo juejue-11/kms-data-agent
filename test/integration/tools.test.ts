@@ -9,7 +9,9 @@ import { test } from "node:test";
 import { type FauxResponseStep, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/compat";
 import { AgentService } from "../../app/agent/agent-service.ts";
 import { loadConfig } from "../../app/config.ts";
+import type { BusinessEvent, RequestResult } from "../../app/contracts/protocol.ts";
 import { projectEvidence, validate } from "../../app/evidence/evidence-service.ts";
+import { createHttpServer } from "../../app/http/app.ts";
 import { runtimeFromModel } from "../../app/runtime/pi-runtime.ts";
 import { type PcbExtensionDeps, tools } from "../../app/tools/pcb-extension.ts";
 import { SettingsManager } from "../../packages/coding-agent/src/core/settings-manager.ts";
@@ -208,6 +210,206 @@ test("real Pi tools consume conversational queries, persist evidence and expose 
 				.length,
 			2,
 		);
+	} finally {
+		await env.cleanup();
+	}
+});
+
+test("标准比对通过会话 HTTP 和 SSE 返回差异及可回查依据，重读历史保持结果一致", async () => {
+	const reference = {
+		evidenceId: "ev_test_outer_mi",
+		sourceType: "knowledge_base",
+		title: "测试资料 · 外层线路 MI Rev B",
+		text: "试验料号 TEST-01 外层线路最小线宽 0.120 mm，最小线距 0.070 mm。",
+		retrievedAt: "2026-12-07T00:00:00Z",
+		page: 2,
+	} as const;
+	const queries: string[] = [];
+	const env = await setup({
+		searchKnowledgeBase: async (query) => {
+			queries.push(query);
+			return { status: "ok", backend: "ragflow", evidence: [reference] };
+		},
+	});
+	const server = createHttpServer(env.service, env.root);
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const address = server.address();
+	assert.ok(address && typeof address === "object");
+	const base = `http://127.0.0.1:${address.port}`;
+	try {
+		const created = await fetch(`${base}/api/sessions`, { method: "POST" });
+		const cookie = created.headers.get("set-cookie")?.split(";")[0];
+		assert.ok(cookie);
+		const { sessionId } = (await created.json()) as { sessionId: string };
+		const sessionPath = `${base}/api/sessions/${sessionId}`;
+		const input = {
+			requestId: randomUUID(),
+			message: "TEST-01 外层线路最小线宽 0.122 mm，最小线距 0.070 mm，成品线宽公差 ±15% 或 ±2 mil 取小。",
+			capability: "standard_comparison",
+		};
+		const comparison = {
+			rows: [
+				{
+					item: "最小线宽",
+					customer: "0.122 mm",
+					reference: "0.120 mm",
+					referenceLabel: "内部 MI Rev B",
+					status: "difference",
+					difference: "+0.002 mm",
+					evidenceIds: [reference.evidenceId],
+				},
+				{
+					item: "最小线距",
+					customer: "0.070 mm",
+					reference: "0.070 mm",
+					referenceLabel: "内部 MI Rev B",
+					status: "match",
+					evidenceIds: [reference.evidenceId],
+				},
+				{
+					item: "成品线宽公差",
+					customer: "±15% 或 ±2 mil 取小",
+					status: "missing",
+					evidenceIds: [],
+				},
+			],
+			missing: ["内部成品线宽公差", "适用 IPC 版本和等级"],
+		};
+		env.harness.setResponses([
+			(context) => {
+				assert.match(JSON.stringify(context), /standard-comparison/);
+				assert.equal(
+					context.messages
+						.filter((entry) => entry.role === "user")
+						.map(getMessageText)
+						.at(-1),
+					input.message,
+				);
+				return fauxAssistantMessage(fauxToolCall("search_knowledge_base", { query: "TEST-01 外层线路 MI" }), {
+					stopReason: "toolUse",
+				});
+			},
+			fauxAssistantMessage(
+				`同一料号外层线路的客户最小线宽要求高 0.002 mm。[E:${reference.evidenceId}]\n\n\`\`\`standard-comparison\n${JSON.stringify(comparison)}\n\`\`\``,
+			),
+		]);
+		const headers = { Cookie: cookie, "Content-Type": "application/json", Accept: "text/event-stream" };
+		const submit = (body: { requestId: string; message: string; capability?: unknown }) =>
+			fetch(`${sessionPath}/messages`, { method: "POST", headers, body: JSON.stringify(body) });
+		const response = await submit(input);
+		assert.equal(response.status, 200);
+		assert.match(response.headers.get("content-type")!, /text\/event-stream/);
+		const events = (await response.text())
+			.split("\n")
+			.filter((line) => line.startsWith("data: "))
+			.map((line) => JSON.parse(line.slice(6)) as BusinessEvent);
+		assert.doesNotMatch(JSON.stringify(events), /```standard-comparison/);
+		const result = events.find((event) => event.type === "request_finished")?.payload as RequestResult | undefined;
+		assert.ok(result);
+		assert.equal(result.status, "succeeded", result.errorCode);
+		assert.equal(result.capability, "standard_comparison");
+		assert.deepEqual(result.standardComparison, comparison);
+		assert.doesNotMatch(result.reply, /```standard-comparison/);
+		assert.deepEqual(queries, ["TEST-01 外层线路 MI"]);
+		assert.equal(result.sources[0]?.evidenceId, reference.evidenceId);
+		assert.equal(result.citationValidation.status, "valid");
+
+		const get = (resource: string) => fetch(`${sessionPath}/${resource}`, { headers: { Cookie: cookie } });
+		const retrieved = await get(`requests/${input.requestId}`);
+		assert.deepEqual(await retrieved.json(), result);
+		env.service.reap(Date.now() + 1_000_000);
+		const history = await get("messages");
+		const { messages } = (await history.json()) as {
+			messages: { role: string; content: string; capability?: string; standardComparison?: unknown }[];
+		};
+		assert.deepEqual(
+			messages.map((message) => message.capability),
+			[input.capability, input.capability],
+		);
+		assert.equal(messages[0]?.content, input.message);
+		assert.equal(messages[1]?.content, result.reply);
+		assert.deepEqual(messages[1]?.standardComparison, comparison);
+		const preview = await get(`evidence/${reference.evidenceId}`);
+		assert.equal(preview.status, 200);
+		assert.equal(((await preview.json()) as { text: string }).text, reference.text);
+
+		const replay = await submit(input);
+		assert.equal(replay.status, 200);
+		assert.equal(env.harness.faux.state.callCount, 2);
+		assert.equal((await submit({ requestId: input.requestId, message: input.message })).status, 409);
+		assert.equal((await submit({ ...input, requestId: randomUUID(), capability: "unknown" })).status, 400);
+	} finally {
+		server.closeAllConnections();
+		await new Promise<void>((resolve) => server.close(() => resolve()));
+		await env.cleanup();
+	}
+});
+
+test("标准比对在内部资料缺失时不调用外部搜索，也不投影虚构引用", async () => {
+	let webCalls = 0;
+	const env = await setup(
+		{
+			searchKnowledgeBase: async () => empty,
+			searchWeb: async () => {
+				webCalls += 1;
+				return empty;
+			},
+		},
+		{ PCB_ALLOW_WEB_SEARCH: "true", PCB_ALLOW_WEB_ON_KB_ERROR: "true" },
+	);
+	try {
+		const { sessionId } = env.service.create("owner");
+		const comparison = {
+			rows: [
+				{
+					item: "最小线宽",
+					customer: "0.122 mm",
+					reference: "0.120 mm",
+					status: "difference",
+					difference: "+0.002 mm",
+					evidenceIds: ["ev_fabricated_mi"],
+				},
+			],
+			missing: [],
+		};
+		env.harness.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("search_knowledge_base", { query: "外层线路 MI" }),
+					fauxToolCall("search_web", { query: "客户提供的试验规格原文" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage(`待补内部 MI。\n\n\`\`\`standard-comparison\n${JSON.stringify(comparison)}\n\`\`\``),
+		]);
+		const submission = env.service.submit("owner", sessionId, {
+			requestId: randomUUID(),
+			message: "客户试验规格：外层线路最小线宽 0.122 mm。",
+			capability: "standard_comparison",
+		});
+		const result = await submission.done!;
+		assert.equal(result.status, "succeeded", result.errorCode);
+		assert.equal(webCalls, 0);
+		assert.deepEqual(result.sources, []);
+		assert.ok(!result.standardComparison?.rows.some((row) => row.status === "difference"));
+		assert.doesNotMatch(result.reply, /standard-comparison|ev_fabricated_mi|0\.120 mm/);
+
+		env.harness.setResponses([
+			(context) => {
+				assert.doesNotMatch(
+					context.messages
+						.filter((entry) => entry.role === "system")
+						.map(getMessageText)
+						.join("\n"),
+					/standard-comparison/,
+				);
+				return fauxAssistantMessage("普通对话继续。参与比对的标准仍可在历史查看。");
+			},
+		]);
+		const plain = await env.run(sessionId, "换个话题，介绍一下外层工序。");
+		assert.equal(plain.status, "succeeded", plain.errorCode);
+		assert.equal(plain.capability, undefined);
+		assert.equal(plain.standardComparison, undefined);
 	} finally {
 		await env.cleanup();
 	}

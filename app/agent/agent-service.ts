@@ -9,7 +9,9 @@ import type { AppConfig } from "../config.ts";
 import {
 	AppError,
 	type BusinessEvent,
+	isRequestCapability,
 	isTerminal,
+	type RequestCapability,
 	type RequestResult,
 	requireId,
 	type Source,
@@ -25,6 +27,7 @@ import {
 	SessionStore,
 } from "../sessions/session-store.ts";
 import type { RetrievalPolicy } from "../tools/retrieval-policy.ts";
+import { parseStandardComparisonReply, STANDARD_COMPARISON_INSTRUCTIONS } from "./standard-comparison.ts";
 
 const caseRecordTool = "search_case_records";
 
@@ -43,6 +46,7 @@ export interface ServiceOptions {
 		sessionId: string;
 		manager: SessionManager;
 		getRun: () => RunContext | undefined;
+		getCapability: () => RequestCapability | undefined;
 	}) => { extensions: ExtensionFactory[]; toolNames: string[]; getPolicy?: () => RetrievalPolicy };
 	validate: (
 		reply: string,
@@ -207,6 +211,7 @@ export class AgentService {
 				ownerId: metadata.ownerId,
 				sessionId: metadata.sessionId,
 				manager,
+				getCapability: () => this.active.get(metadata.sessionId)?.metadata.capability,
 				getRun: () => {
 					const active = this.active.get(metadata.sessionId);
 					return active
@@ -218,9 +223,11 @@ export class AgentService {
 						: undefined;
 				},
 			});
-			const extensions = metadata.caseId
-				? [...tools.extensions, this.createCaseContextExtension(metadata, tools.getPolicy)]
-				: tools.extensions;
+			const extensions = [
+				...tools.extensions,
+				this.createRequestContextExtension(metadata),
+				...(metadata.caseId ? [this.createCaseContextExtension(metadata, tools.getPolicy)] : []),
+			];
 			const toolNames = metadata.caseId ? [...tools.toolNames, caseRecordTool] : tools.toolNames;
 			return this.options.runtime.createSession(manager, extensions, toolNames, (type, payload) => {
 				const active = this.active.get(metadata.sessionId);
@@ -229,6 +236,17 @@ export class AgentService {
 				else this.publish(metadata.sessionId, active, type, payload);
 			});
 		});
+	}
+	// 每轮按请求能力更新提示词，避免复用会话时把上一轮的标准对照规则带入普通问答。
+	private createRequestContextExtension(metadata: SessionMetadata): ExtensionFactory {
+		return (pi) => {
+			pi.on("before_agent_start", (event) => {
+				const capability = this.active.get(metadata.sessionId)?.metadata.capability;
+				if (capability === "standard_comparison")
+					event.systemPromptOptions.sections.standard_comparison = STANDARD_COMPARISON_INSTRUCTIONS;
+				else delete event.systemPromptOptions.sections.standard_comparison;
+			});
+		};
 	}
 	// 每次模型请求前重新读取案件，避免聊天上下文使用已经过期的案件事实或证据。
 	private createCaseContextExtension(metadata: SessionMetadata, getPolicy?: () => RetrievalPolicy): ExtensionFactory {
@@ -364,8 +382,10 @@ export class AgentService {
 			role: string;
 			content: string;
 			status?: string;
+			capability?: RequestResult["capability"];
 			sources?: RequestResult["sources"];
 			citationValidation?: RequestResult["citationValidation"];
+			standardComparison?: RequestResult["standardComparison"];
 			model?: string;
 			usage?: RequestResult["usage"];
 			elapsedMs?: number;
@@ -378,14 +398,17 @@ export class AgentService {
 			}
 			if (entry.type !== "message") continue;
 			const message = entry.message;
-			if (message.role === "user")
+			if (message.role === "user") {
+				const request = requestId ? requestsById.get(requestId) : undefined;
 				messages.push({
 					entryId: entry.id,
 					requestId,
 					role: "user",
 					content: textOf(message),
-					status: requestId ? requestsById.get(requestId)?.status : undefined,
+					status: request?.status,
+					capability: request?.capability,
 				});
+			}
 			if (message.role === "assistant") {
 				const request = answerRequests.get(entry.id);
 				// 中间助手或工具调用轮次不是独立的最终回答，只有已登记 answerEntryId 的消息对外可见。
@@ -395,13 +418,15 @@ export class AgentService {
 						entryId: entry.id,
 						requestId: request.requestId,
 						role: "assistant",
-						content: textOf(message),
+						content: result.reply,
 						status: request.status,
 						model: `${message.provider}/${message.model}`,
 						usage: result.usage,
 						elapsedMs: requestElapsedMs(request),
+						capability: result.capability,
 						sources: result.sources,
 						citationValidation: result.citationValidation,
+						standardComparison: result.standardComparison,
 					});
 				}
 			}
@@ -480,7 +505,7 @@ export class AgentService {
 		const evidenceEntries = answerIndex >= 0 ? branch.slice(0, answerIndex + 1) : [];
 		const requestStart = evidenceEntries.findIndex((entry) => entry.id === request.startEntryId);
 		const requestEntries = requestStart >= 0 ? evidenceEntries.slice(requestStart + 1) : [];
-		const reply = answer?.type === "message" && answer.message.role === "assistant" ? textOf(answer.message) : "";
+		const rawReply = answer?.type === "message" && answer.message.role === "assistant" ? textOf(answer.message) : "";
 		const usageEntries = request.startEntryId
 			? branch.slice(branch.findIndex((entry) => entry.id === request.startEntryId) + 1)
 			: [];
@@ -510,14 +535,29 @@ export class AgentService {
 			}
 		}
 		const message = answer?.type === "message" && answer.message.role === "assistant" ? answer.message : undefined;
-		const validation = this.options.validate(reply, evidenceEntries, requestEntries);
-		const citedIds = extractCitations(reply);
 		const caseSources = metadata.caseId
 			? [
 					...this.caseSources(metadata.ownerId, metadata.caseId),
 					...this.caseRecordSources(metadata, evidenceEntries),
 				]
 			: [];
+		const availableEvidenceIds = new Set([
+			...projectEvidence(evidenceEntries).map((evidence) => evidence.evidenceId),
+			...caseSources.map((source) => source.evidenceId),
+		]);
+		const userPrompt = requestEntries.find((entry) => entry.type === "message" && entry.message.role === "user");
+		const parsedReply =
+			request.capability === "standard_comparison"
+				? parseStandardComparisonReply(rawReply, availableEvidenceIds, {
+						userPrompt:
+							userPrompt?.type === "message" && userPrompt.message.role === "user"
+								? textOf(userPrompt.message)
+								: undefined,
+					})
+				: { reply: rawReply };
+		const standardComparison = request.status === "succeeded" ? parsedReply.standardComparison : undefined;
+		const validation = this.options.validate(parsedReply.reply, evidenceEntries, requestEntries);
+		const citedIds = extractCitations(parsedReply.reply);
 		const caseSourceById = new Map(caseSources.map((source) => [source.evidenceId, source]));
 		const citedCaseSources = citedIds.flatMap((id) => {
 			const source = caseSourceById.get(id);
@@ -526,12 +566,29 @@ export class AgentService {
 		const invalidIds = validation.citationValidation.invalidIds.filter((id) => !caseSourceById.has(id));
 		const citationStatus =
 			citedIds.length === 0 ? validation.citationValidation.status : invalidIds.length > 0 ? "invalid" : "valid";
+		const sourceById = new Map<string, Source>();
+		for (const source of [
+			...validation.sources,
+			...citedCaseSources,
+			...projectSources(projectEvidence(evidenceEntries)),
+			...caseSources,
+		])
+			sourceById.set(source.evidenceId, source);
+		const structuredSourceIds = standardComparison ? standardComparison.rows.flatMap((row) => row.evidenceIds) : [];
+		const resultSources = new Map<string, Source>();
+		for (const source of [...validation.sources, ...citedCaseSources]) resultSources.set(source.evidenceId, source);
+		for (const id of new Set(structuredSourceIds)) {
+			const source = sourceById.get(id);
+			if (source) resultSources.set(id, source);
+		}
 		return {
 			sessionId: metadata.sessionId,
 			requestId: request.requestId,
 			status: request.status,
-			reply,
-			sources: [...validation.sources, ...citedCaseSources],
+			reply: parsedReply.reply,
+			...(request.capability ? { capability: request.capability } : {}),
+			...(standardComparison ? { standardComparison } : {}),
+			sources: [...resultSources.values()],
 			citationValidation: { status: citationStatus, invalidIds },
 			errorCode: request.errorCode,
 			model: message ? `${message.provider}/${message.model}` : undefined,
@@ -540,18 +597,25 @@ export class AgentService {
 		};
 	}
 	// 受理请求时先校验、持久化并占用会话，再异步启动执行；相同 requestId 通过消息哈希幂等返回。
-	submit(ownerId: string, sessionId: string, input: { requestId: unknown; message: unknown }): Submission {
+	submit(
+		ownerId: string,
+		sessionId: string,
+		input: { requestId: unknown; message: unknown; capability?: unknown },
+	): Submission {
 		const id = requireId(sessionId);
 		const requestId = requireId(input.requestId);
 		if (typeof input.message !== "string" || !input.message.trim() || input.message.length > 16000)
 			throw new AppError("INVALID_INPUT", 400);
+		const capability = input.capability === undefined ? undefined : normalizeCapability(input.capability);
 		const metadata = this.store.readSession(ownerId, id);
 		this.ensureAvailable(id);
 		if (metadata.caseId) this.cases.get(ownerId, metadata.caseId);
-		const hash = createHash("sha256").update(input.message).digest("hex");
+		const hashInput = capability ? JSON.stringify({ capability, message: input.message }) : input.message;
+		const hash = createHash("sha256").update(hashInput).digest("hex");
 		const previous = this.store.readRequest(ownerId, id, requestId);
 		if (previous) {
-			if (previous.messageHash !== hash) throw new AppError("REQUEST_ID_CONFLICT", 409);
+			if (previous.capability !== capability || previous.messageHash !== hash)
+				throw new AppError("REQUEST_ID_CONFLICT", 409);
 			return { duplicate: true, result: this.request(ownerId, id, requestId) };
 		}
 		if (this.closing) throw new AppError("SERVICE_BUSY", 503);
@@ -572,6 +636,7 @@ export class AgentService {
 			status: "accepted",
 			createdAt: now,
 			updatedAt: now,
+			...(capability ? { capability } : {}),
 		};
 		this.store.writeRequest(ownerId, id, request);
 		let resolve!: ActiveRun["resolve"];
@@ -729,7 +794,14 @@ export class AgentService {
 				const mapped = adaptPiEvent(event);
 				if (event.type === "compaction_end" && run.compactionFailed)
 					emit("context_compacted", { reason: event.reason, status: "failed", errorCode: "COMPACTION_FAILED" });
-				else if (mapped) emit(mapped.type, mapped.payload);
+				else if (
+					mapped &&
+					!(
+						run.metadata.capability === "standard_comparison" &&
+						(mapped.type === "message_delta" || mapped.type === "message_completed")
+					)
+				)
+					emit(mapped.type, mapped.payload);
 				if (
 					(event.type === "message_update" || event.type === "message_end") &&
 					event.message.role === "assistant" &&
@@ -867,6 +939,7 @@ export class AgentService {
 				requestId: run.metadata.requestId,
 				status: "interrupted",
 				reply: "",
+				...(run.metadata.capability ? { capability: run.metadata.capability } : {}),
 				sources: [],
 				citationValidation: { status: "not_applicable", invalidIds: [] },
 				errorCode: "REQUEST_PERSISTENCE_FAILED",
@@ -924,6 +997,11 @@ function readStringArray(value: unknown, field: string): string[] {
 	if (!Array.isArray(value) || value.some((item) => typeof item !== "string"))
 		throw new AppError("INVALID_INPUT", 400, `${field} 必须是文本数组`);
 	return [...new Set(value.map((item) => item.trim()).filter(Boolean))];
+}
+
+function normalizeCapability(value: unknown): RequestCapability {
+	if (!isRequestCapability(value)) throw new AppError("INVALID_INPUT", 400, "请求能力不合法");
+	return value;
 }
 
 function caseEvidenceSource(caseId: string, evidence: CaseEvidence): Source {

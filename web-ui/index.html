@@ -107,6 +107,29 @@
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-upload"/></svg>
                                 <span>上传</span>
                             </a>
+                            <div class="composer-tool-wrap capability-tool-wrap">
+                                <button id="capability-selector" class="composer-tool" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="capability-menu" aria-pressed="false" title="选择本轮能力">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-document"/></svg>
+                                    <span>能力</span>
+                                </button>
+                                <div id="capability-menu" class="capability-menu" role="menu" aria-label="选择本轮能力" hidden>
+                                    <div class="capability-menu-heading">本轮能力</div>
+                                    <button class="capability-option" type="button" role="menuitem" data-capability="standard_comparison">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-document"/></svg>
+                                        <span class="capability-option-copy">
+                                            <strong>标准比对</strong>
+                                            <small>粘贴客户标准，核对内部参考</small>
+                                        </span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="selected-capability" class="capability-chip" hidden>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-document"/></svg>
+                                <span id="selected-capability-label">标准比对</span>
+                                <button id="remove-capability" type="button" aria-label="移除标准比对能力" title="移除标准比对能力">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
+                                </button>
+                            </div>
                             <div class="composer-tool-wrap">
                                 <button id="process-selector" class="composer-tool" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="process-menu" title="选择发生工序，写入本轮描述">
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-factory"/></svg>
@@ -277,6 +300,7 @@
     <script src="/js/module-nav.js"></script>
     <script src="vendor/marked.umd.js"></script>
     <script src="js/markdown.js"></script>
+    <script src="js/standard-comparison.js"></script>
     <!-- 先加载 HTTP/SSE 客户端，再初始化页面控制器；Markdown 渲染器独立复用。 -->
     <script src="js/client.js"></script>
     <script src="js/workspace.js"></script>

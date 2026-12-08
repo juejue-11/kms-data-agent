@@ -372,6 +372,7 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 				const submission = service.submit(ownerId, sessionId, {
 					requestId: input.requestId,
 					message: input.message,
+					capability: input.capability,
 				});
 				if (submission.duplicate) {
 					// 相同请求只返回已有状态，即使客户端期望 SSE 也不重复启动生成。

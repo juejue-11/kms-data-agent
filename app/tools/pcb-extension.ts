@@ -7,6 +7,7 @@ import {
 	webSearch as defaultWebSearch,
 	RetrievalError,
 } from "../../rag/retrieve.js";
+import type { RequestCapability } from "../contracts/protocol.ts";
 import {
 	type EvidenceLookupProjection,
 	type EvidenceProjection,
@@ -81,6 +82,8 @@ export interface PcbToolRuntimeInput {
 	getRun: () =>
 		| { requestId: string; signal: AbortSignal; stop(code: "TOOL_BUDGET_EXCEEDED" | "REQUEST_TIMEOUT"): void }
 		| undefined;
+	/** 当前请求能力；标准对照请求会禁止把客户原文发送到外部搜索。 */
+	getCapability?: () => RequestCapability | undefined;
 	policyConfig?: Partial<RetrievalPolicyConfig>;
 	deps?: Omit<PcbExtensionDeps, "getPolicy" | "getEntries" | "onLimit" | "getRun" | "sessionId">;
 }
@@ -136,7 +139,13 @@ export function tools(input: PcbToolRuntimeInput): PcbToolRuntime {
 		if (!policy || activeRequestId !== run.requestId || activeSignal !== run.signal) {
 			activeRequestId = run.requestId;
 			activeSignal = run.signal;
-			policy = createRetrievalPolicy({ ...input.policyConfig, signal: run.signal });
+			policy = createRetrievalPolicy({
+				...input.policyConfig,
+				// 客户标准可能包含敏感原文，标准对照只允许访问配置好的内部知识库。
+				allowWebSearch:
+					input.getCapability?.() === "standard_comparison" ? false : input.policyConfig?.allowWebSearch,
+				signal: run.signal,
+			});
 		}
 		// 让策略在工具真正进入 before() 前感知外部取消，保证后续调用立即终止。
 		if (run.signal.aborted) policy.markCancelled();

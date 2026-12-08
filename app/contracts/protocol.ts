@@ -1,5 +1,23 @@
 // HTTP、SSE 与业务服务共用的协议；仅投影 Pi 结果，不维护第二份消息历史。
 export type RequestStatus = "accepted" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+export type RequestCapability = "standard_comparison";
+export type StandardComparisonStatus = "difference" | "match" | "missing" | "not_comparable";
+export interface StandardComparisonRow {
+	item: string;
+	customer: string;
+	reference?: string;
+	referenceLabel?: string;
+	status: StandardComparisonStatus;
+	difference?: string;
+	evidenceIds: string[];
+}
+export interface StandardComparison {
+	rows: StandardComparisonRow[];
+	missing: string[];
+}
+export function isRequestCapability(value: unknown): value is RequestCapability {
+	return value === "standard_comparison";
+}
 /** 仅返回工具实际取得的定位信息，缺失的页码和链接不补造。 */
 export interface Source {
 	evidenceId: string;
@@ -21,6 +39,8 @@ export interface RequestResult {
 	requestId: string;
 	status: RequestStatus;
 	reply: string;
+	capability?: RequestCapability;
+	standardComparison?: StandardComparison;
 	/** 已引用的资料；未标注引用（not_applicable）时为本轮实际检索到的资料。 */
 	sources: Source[];
 	citationValidation: { status: "valid" | "invalid" | "not_applicable"; invalidIds: string[] };

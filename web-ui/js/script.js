@@ -14,6 +14,11 @@ const usageDetails = document.getElementById("usage-details");
 const usageSummary = document.getElementById("usage-summary");
 const processSelector = document.getElementById("process-selector");
 const processMenu = document.getElementById("process-menu");
+const capabilitySelector = document.getElementById("capability-selector");
+const capabilityMenu = document.getElementById("capability-menu");
+const selectedCapability = document.getElementById("selected-capability");
+const selectedCapabilityLabel = document.getElementById("selected-capability-label");
+const removeCapabilityBtn = document.getElementById("remove-capability");
 const uploadEvidenceLink = document.getElementById("upload-evidence-link");
 const usageFields = {
 	input: document.getElementById("usage-input"),
@@ -68,6 +73,7 @@ const launchCaseView = launchParams.get("caseView");
 const SELECTED_SESSION_KEY = "pcb.selectedSessionId";
 const NEW_SESSION_TITLE = "新会话";
 const MAX_SESSION_TITLE_LENGTH = 100;
+const STANDARD_COMPARISON_CAPABILITY = "standard_comparison";
 
 const state = {
 	sessionId: null,
@@ -77,6 +83,8 @@ const state = {
 	viewGeneration: 0,
 	// runs 以 sessionId 为键保存本页面所有进行中的请求，activeRequest 只是其中绑定到当前视图的那个。
 	runs: new Map(),
+	// 能力选择按会话隔离，切换会话时不会把当前能力带到另一条对话。
+	capabilities: new Map(),
 	activeRequest: null,
 	loadingSession: false,
 	creatingSession: false,
@@ -145,6 +153,50 @@ function restoreComposerDraft() {
 	resizeUserInput();
 }
 
+function capabilityKey(sessionId = state.sessionId) {
+	return sessionId || "new";
+}
+
+function currentCapability(sessionId = state.sessionId) {
+	return state.capabilities.get(capabilityKey(sessionId)) || null;
+}
+
+function updateComposerPlaceholder() {
+	if (currentCapability() === STANDARD_COMPARISON_CAPABILITY) {
+		userInput.placeholder = "粘贴客户标准，或补充料号、图纸和适用等级…";
+		return;
+	}
+	userInput.placeholder = state.caseId ? "查询本批记录，或询问证据和下一步验证…" : "描述你遇到的 PCB 异常现象…";
+}
+
+function renderCapabilitySelection() {
+	const capability = currentCapability();
+	const selected = capability === STANDARD_COMPARISON_CAPABILITY;
+	if (selectedCapability) selectedCapability.hidden = !selected;
+	if (selectedCapabilityLabel && selected) selectedCapabilityLabel.textContent = "标准比对";
+	if (capabilitySelector) {
+		capabilitySelector.setAttribute("aria-pressed", String(selected));
+		capabilitySelector.classList.toggle("is-selected", selected);
+	}
+	if (capabilityMenu) {
+		const option = capabilityMenu.querySelector('[data-capability="standard_comparison"]');
+		option?.setAttribute("aria-checked", String(selected));
+	}
+	updateComposerPlaceholder();
+}
+
+function setCapabilityForCurrent(capability) {
+	const key = capabilityKey();
+	state.capabilities.set(key, capability === STANDARD_COMPARISON_CAPABILITY ? capability : null);
+	renderCapabilitySelection();
+}
+
+function movePendingCapability(sessionId) {
+	if (!sessionId || !state.capabilities.has("new")) return;
+	state.capabilities.set(sessionId, state.capabilities.get("new"));
+	state.capabilities.delete("new");
+}
+
 function casePage(caseId, view = "analysis") {
 	const params = new URLSearchParams({ caseId });
 	if (view !== "overview") params.set("view", view);
@@ -162,7 +214,7 @@ async function loadCaseContext(caseId, generation = state.viewGeneration) {
 	state.caseRecord = null;
 	caseContextValidation.hidden = true;
 	caseContext.hidden = !caseId;
-	userInput.placeholder = caseId ? "查询本批记录，或询问证据和下一步验证…" : "描述你遇到的 PCB 异常现象…";
+	updateComposerPlaceholder();
 	// 上传入口指向真实的案件资料与证据页；有案件时保留案件上下文。
 	uploadEvidenceLink.href = caseId ? casePage(caseId, "evidence") : "/cases?view=evidence";
 	if (!caseId) return;
@@ -260,6 +312,11 @@ function setSending(sending) {
 		processSelector.disabled = sending;
 		if (sending) closeProcessMenu();
 	}
+	if (capabilitySelector) {
+		capabilitySelector.disabled = sending;
+		if (sending) closeCapabilityMenu();
+	}
+	if (removeCapabilityBtn) removeCapabilityBtn.disabled = sending;
 }
 
 // 工序选择把真实工序写进输入框，作为本轮排查的上下文，不做装饰性菜单。
@@ -286,6 +343,27 @@ function insertProcessName(name) {
 	resizeUserInput();
 	closeProcessMenu();
 	userInput.focus();
+}
+
+// 能力菜单与工序菜单都属于当前输入轮次，生成期间收起并锁定，避免请求上下文中途改变。
+function closeCapabilityMenu(restoreFocus = false) {
+	if (!capabilityMenu || capabilityMenu.hidden) return;
+	capabilityMenu.hidden = true;
+	capabilitySelector?.setAttribute("aria-expanded", "false");
+	if (restoreFocus) capabilitySelector?.focus();
+}
+
+function openCapabilityMenu() {
+	if (!capabilityMenu || capabilitySelector?.disabled) return;
+	capabilityMenu.hidden = false;
+	capabilitySelector?.setAttribute("aria-expanded", "true");
+	capabilityMenu.querySelector("[data-capability]")?.focus();
+}
+
+function selectCapability(capability) {
+	if (capability !== STANDARD_COMPARISON_CAPABILITY) return;
+	setCapabilityForCurrent(capability);
+	closeCapabilityMenu(true);
 }
 
 function currentRequest(request) {
@@ -322,13 +400,18 @@ function updateFollowState() {
 	updateJumpToLatestButton();
 }
 
-function scrollToLatest({ restoreFollow = false } = {}) {
+function scrollToLatest({ restoreFollow = false, comparisonMessage } = {}) {
 	if (restoreFollow) state.isFollowing = true;
 	if (!state.isFollowing) {
 		updateJumpToLatestButton();
 		return;
 	}
 	chatBox.scrollTo({ top: chatBox.scrollHeight, behavior: "auto" });
+	if (comparisonMessage) {
+		const offset = comparisonMessage.getBoundingClientRect().top - chatBox.getBoundingClientRect().top;
+		// 较长的清单完成后停在标题；较短的回复仍沿用对话的滚动位置。
+		if (offset < 12) chatBox.scrollTo({ top: chatBox.scrollTop + offset - 12, behavior: "auto" });
+	}
 	updateFollowState();
 }
 
@@ -697,6 +780,89 @@ function setMessageStatus(message, status) {
 	if (!existing) message.bubble.appendChild(statusNode);
 }
 
+function capabilityMarkerText(capability, role) {
+	if (capability !== STANDARD_COMPARISON_CAPABILITY) return "";
+	return role === "assistant" ? "已使用标准比对" : "使用标准比对";
+}
+
+function setMessageCapability(message, capability, role) {
+	message.bubble.querySelector(".message-capability")?.remove();
+	const text = capabilityMarkerText(capability, role);
+	if (!text) return;
+	const marker = document.createElement("div");
+	marker.className = "message-capability";
+	marker.dataset.capability = capability;
+	const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+	icon.setAttribute("viewBox", "0 0 24 24");
+	icon.setAttribute("aria-hidden", "true");
+	const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+	use.setAttribute("href", "#icon-document");
+	icon.appendChild(use);
+	const label = document.createElement("span");
+	label.textContent = text;
+	marker.append(icon, label);
+	message.bubble.insertBefore(marker, message.bubble.firstChild);
+}
+
+function setStandardComparison(message, standardComparison, options = {}) {
+	const { bubble, textNode } = message;
+	bubble.querySelector(".standard-comparison")?.remove();
+	const previousAnalysis = bubble.querySelector(".standard-comparison-analysis");
+	if (previousAnalysis) {
+		bubble.insertBefore(textNode, previousAnalysis);
+		previousAnalysis.remove();
+	}
+	textNode.hidden = false;
+	const card = window.PcbStandardComparison?.render(standardComparison, {
+		sources: options.sources,
+		citationValidation: options.citationValidation,
+		sourceTitle,
+	});
+	if (!card) return;
+	bubble.insertBefore(card, textNode);
+	// 清单是主要结果，原回复仍可展开查看其中的计算过程和工序建议。
+	if (!textNode.textContent.trim()) {
+		textNode.hidden = true;
+		return card;
+	}
+	const analysis = document.createElement("details");
+	analysis.className = "standard-comparison-analysis";
+	const summary = document.createElement("summary");
+	summary.textContent = "查看原始分析";
+	bubble.insertBefore(analysis, textNode);
+	analysis.append(summary, textNode);
+	return card;
+}
+
+async function copyStandardComparison(button) {
+	const card = button.closest(".standard-comparison");
+	const text = card?.dataset.copyText || "";
+	if (!card || !text) return;
+	const originalLabel = button.textContent;
+	try {
+		if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+		else {
+			const textarea = document.createElement("textarea");
+			textarea.value = text;
+			textarea.setAttribute("readonly", "true");
+			textarea.style.position = "fixed";
+			textarea.style.opacity = "0";
+			document.body.appendChild(textarea);
+			textarea.select();
+			const copied = document.execCommand("copy");
+			textarea.remove();
+			if (!copied) throw new Error("copy unavailable");
+		}
+		button.textContent = "已复制";
+	} catch {
+		button.textContent = "复制失败";
+	} finally {
+		window.setTimeout(() => {
+			if (button.isConnected) button.textContent = originalLabel;
+		}, 1600);
+	}
+}
+
 function addMessage(text, className, options = {}) {
 	workspace.hideWelcome();
 	const wrap = document.createElement("div");
@@ -729,6 +895,10 @@ function addMessage(text, className, options = {}) {
 		textNode.textContent = text;
 	}
 	bubble.appendChild(textNode);
+	if (options.capability)
+		setMessageCapability({ bubble, textNode }, options.capability, className === "ai-message" ? "assistant" : "user");
+	if (className === "ai-message" && options.standardComparison && options.status !== "failed")
+		setStandardComparison({ bubble, textNode }, options.standardComparison, options);
 	if (options.status && options.status !== "succeeded") {
 		const status = document.createElement("div");
 		status.className = "message-status";
@@ -746,14 +916,16 @@ function addMessage(text, className, options = {}) {
 	return { wrap, bubble, textNode };
 }
 
-function updateAssistant(message, text, { citationValidation, sources, status } = {}) {
+function updateAssistant(message, text, { citationValidation, sources, status, capability, standardComparison } = {}) {
 	message.textNode.replaceChildren(renderMarkdown(text || ""));
+	setMessageCapability(message, capability, "assistant");
+	const card = setStandardComparison(message, standardComparison, { citationValidation, sources });
 	if (status) message.wrap.dataset.status = status;
 	setMessageStatus(message, status);
 	appendCitationWarning(message.bubble, citationValidation);
 	labelCaseCitations(message.bubble, sources, citationValidation);
 	if (status === "succeeded") addCaseHypothesisAction(message.bubble, text, message.wrap.dataset.requestId);
-	scrollToLatest();
+	scrollToLatest({ comparisonMessage: card ? message.wrap : undefined });
 }
 
 function findRequestMessage(requestId, className) {
@@ -791,22 +963,35 @@ function renderLiveRequest(request) {
 function renderHistory(messages) {
 	clearChat();
 	if (!Array.isArray(messages) || !messages.length) {
+		renderCapabilitySelection();
 		renderComposerUsage();
 		addWelcome();
 		return;
 	}
+	if (state.sessionId && !state.capabilities.has(state.sessionId)) {
+		const latestCapability = [...messages]
+			.reverse()
+			.map((message) => message?.capability)
+			.find((capability) => capability === STANDARD_COMPARISON_CAPABILITY);
+		state.capabilities.set(state.sessionId, latestCapability || null);
+	}
+	renderCapabilitySelection();
 	let latestUsage;
 	for (const message of messages) {
 		const role = String(message.role || "").toLowerCase();
 		const className = role === "user" ? "user-message" : "ai-message";
 		const content = messageContent(message);
-		const displayContent = content || (message.status ? `请求状态：${message.status}` : "");
-		if (!displayContent) continue;
+		const standardComparison =
+			role === "assistant" ? window.PcbStandardComparison?.normalize(message.standardComparison) : null;
+		const displayContent = content || (!standardComparison && message.status ? `请求状态：${message.status}` : "");
+		if (!displayContent && !standardComparison) continue;
 		addMessage(displayContent, className, {
 			entryId: message.entryId,
 			requestId: message.requestId,
 			citationValidation: message.citationValidation,
 			sources: message.sources,
+			capability: message.capability,
+			standardComparison,
 			// 请求状态只属于助手回答；挂到用户消息上会留下永久的“未完成: running”标签。
 			status: role === "assistant" ? message.status : undefined,
 		});
@@ -822,7 +1007,11 @@ function renderHistory(messages) {
 	else renderComposerUsage();
 	if (!chatBox.children.length) addWelcome();
 	state.isFollowing = true;
-	scrollToLatest({ restoreFollow: true });
+	const latestMessage = chatBox.lastElementChild;
+	scrollToLatest({
+		restoreFollow: true,
+		comparisonMessage: latestMessage?.querySelector(".standard-comparison") ? latestMessage : undefined,
+	});
 }
 
 function terminalResult(value) {
@@ -849,10 +1038,14 @@ function renderFinal(request, final) {
 				: status
 					? `请求状态：${status}`
 					: "服务未返回回答。";
-	updateAssistant(request.assistant, reply || fallback, {
+	const standardComparison =
+		status === "succeeded" ? window.PcbStandardComparison?.normalize(result.standardComparison) : null;
+	updateAssistant(request.assistant, reply || (standardComparison ? "" : fallback), {
 		citationValidation: result.citationValidation,
 		sources: result.sources,
 		status,
+		capability: result.capability || (status === "succeeded" ? request.capability : undefined),
+		standardComparison,
 	});
 	request.usageSnapshot = result.usage || request.usageSnapshot;
 	request.model = result.model || request.model;
@@ -1014,10 +1207,12 @@ async function sendMessage() {
 	}
 
 	const requestId = makeRequestId();
+	const capability = currentCapability(sessionId);
 	const request = {
 		sessionId,
 		requestId,
 		messageText: text,
+		capability,
 		assistant: undefined,
 		streamedText: "",
 		completedText: "",
@@ -1032,7 +1227,7 @@ async function sendMessage() {
 	// 只有目标会话仍是当前视图时才写 DOM；否则请求静默在后台执行。
 	if (state.sessionId === sessionId) {
 		setActiveRequest(request);
-		addMessage(text, "user-message", { requestId });
+		addMessage(text, "user-message", { requestId, capability });
 		request.assistant = addMessage("", "ai-message", { requestId });
 		startUsageClock(request);
 		setRunStatus("正在请求模型…");
@@ -1045,6 +1240,7 @@ async function sendMessage() {
 		const result = await api.sendMessage(sessionId, {
 			requestId,
 			message: text,
+			capability,
 			signal: request.controller.signal,
 			onEvent: (event) => {
 				if (!currentRequest(request)) return;
@@ -1198,7 +1394,9 @@ function showEmptySession() {
 	state.viewGeneration += 1;
 	detachActiveRequest();
 	closeEvidencePreview();
+	closeCapabilityMenu();
 	state.sessionId = null;
+	state.capabilities.delete("new");
 	void loadCaseContext(null);
 	restoreComposerDraft();
 	safeStorageRemove(SELECTED_SESSION_KEY);
@@ -1206,6 +1404,7 @@ function showEmptySession() {
 	setRunStatus("");
 	clearChat();
 	renderComposerUsage();
+	renderCapabilitySelection();
 	addWelcome();
 	renderSessionList();
 }
@@ -1261,6 +1460,7 @@ async function createSession(caseId) {
 		const created = await api.createSession(caseId);
 		if (!created.sessionId) throw new Error("服务未返回会话 ID");
 		state.sessionId = created.sessionId;
+		movePendingCapability(state.sessionId);
 		if (!caseId || state.caseId !== caseId) await loadCaseContext(caseId);
 		restoreComposerDraft();
 		if (!caseId) clearLaunchCaseUrl();
@@ -1269,6 +1469,7 @@ async function createSession(caseId) {
 		setRunStatus("");
 		clearChat();
 		renderComposerUsage();
+		renderCapabilitySelection();
 		addWelcome();
 		await refreshSessions({ preserveSelection: true });
 	} finally {
@@ -1284,7 +1485,9 @@ async function selectSession(sessionId) {
 	state.viewGeneration = generation;
 	detachActiveRequest();
 	closeEvidencePreview();
+	closeCapabilityMenu();
 	state.sessionId = sessionId;
+	renderCapabilitySelection();
 	restoreComposerDraft();
 	safeStorageSet(SELECTED_SESSION_KEY, sessionId);
 	state.loadingSession = true;
@@ -1478,6 +1681,8 @@ async function deleteSession(sessionId) {
 
 newSessionBtn.addEventListener("click", () => {
 	if (workspace.narrowScreen.matches) workspace.setCollapsed(true);
+	state.capabilities.set("new", null);
+	renderCapabilitySelection();
 	void createSession().catch((error) => {
 		setConnection(false, error.message);
 		setRunStatus(error.message || "创建会话失败", true);
@@ -1528,6 +1733,52 @@ if (processSelector && processMenu) {
 	});
 }
 
+if (capabilitySelector && capabilityMenu) {
+	capabilitySelector.addEventListener("click", () => {
+		if (capabilityMenu.hidden) openCapabilityMenu();
+		else closeCapabilityMenu(true);
+	});
+	capabilityMenu.addEventListener("click", (event) => {
+		const option = event.target instanceof Element ? event.target.closest("[data-capability]") : null;
+		if (option) selectCapability(option.dataset.capability);
+	});
+	capabilityMenu.addEventListener("keydown", (event) => {
+		const options = Array.from(capabilityMenu.querySelectorAll("[data-capability]"));
+		if (event.key === "Tab") {
+			closeCapabilityMenu();
+			return;
+		}
+		if (event.key === "Escape") {
+			event.preventDefault();
+			closeCapabilityMenu(true);
+			return;
+		}
+		if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+		event.preventDefault();
+		const index = options.indexOf(document.activeElement);
+		const next =
+			event.key === "Home"
+				? 0
+				: event.key === "End"
+					? options.length - 1
+					: (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+		options[next]?.focus();
+	});
+	removeCapabilityBtn?.addEventListener("click", () => {
+		if (removeCapabilityBtn.disabled) return;
+		setCapabilityForCurrent(null);
+		capabilitySelector?.focus();
+	});
+	document.addEventListener("pointerdown", (event) => {
+		if (capabilityMenu.hidden) return;
+		if (capabilityMenu.contains(event.target) || capabilitySelector.contains(event.target)) return;
+		closeCapabilityMenu();
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && !capabilityMenu.hidden) closeCapabilityMenu(true);
+	});
+}
+
 usageDetails.addEventListener("pointerenter", (event) => {
 	if (event.pointerType !== "mouse") return;
 	usagePointerInside = true;
@@ -1561,6 +1812,8 @@ if (jumpToLatestButton) {
 chatBox.addEventListener("click", (event) => {
 	const trigger = event.target?.closest?.("[data-preview-evidence]");
 	if (trigger && chatBox.contains(trigger)) void openEvidencePreview(trigger.dataset.evidenceId);
+	const copyButton = event.target?.closest?.("[data-copy-standard-comparison]");
+	if (copyButton && chatBox.contains(copyButton)) void copyStandardComparison(copyButton);
 });
 evidencePreviewClose.addEventListener("click", closeEvidencePreview);
 evidenceDialog.addEventListener("close", () => {

@@ -53,15 +53,17 @@ PCB 压缩扩展直接调用 Pi 原生 compact，传入 `resources/pcb/compactio
 | PATCH /api/sessions/:id | 提交 `{title}` 重命名，去除首尾空白后为 1～100 个字符 |
 | DELETE /api/sessions/:id | 停止并等待活动请求，删除元数据、请求记录和 Pi 消息历史 |
 | GET /api/sessions/:id/messages?before=&limit= | 从 Pi 活动分支投影历史 |
-| POST /api/sessions/:id/messages | 提交 `{requestId,message}`，Accept 为 JSON 或 text/event-stream |
+| POST /api/sessions/:id/messages | 提交 `{requestId,message,capability?}`，Accept 为 JSON 或 text/event-stream |
 | GET /api/sessions/:id/requests/:requestId | 查询运行和终态 |
 | POST /api/sessions/:id/requests/:requestId/cancel | 幂等停止指定请求 |
 
 创建和查询均返回 `title`。空会话显示“新会话”，首次受理提问时取第一句话的前 20 个字符，超长加“…”；手动名称优先保留并持久化。网页列表提供重命名和删除操作，删除须在锁定背景的模态框中确认，点击遮罩不会关闭；删除当前会话后切换到其他会话，列表为空时显示新会话页。
 
-requestId 为客户端 UUID。同 ID 同内容不再执行模型，运行中返回 202 JSON，终态返回既有结果；同 ID 不同内容返回 409。新请求遇到运行会话返回 SESSION_BUSY，服务并发上限返回 SERVICE_BUSY。客户端检查实际 Content-Type，断流后查询，不自动重发。
+requestId 为客户端 UUID。同 ID、同消息及能力不再执行模型，运行中返回 202 JSON，终态返回既有结果。同 ID 的消息或能力不同返回 409。新请求遇到运行会话返回 SESSION_BUSY，服务并发上限返回 SERVICE_BUSY。客户端检查实际 Content-Type，断流后查询，不自动重发。
 
 事件格式为 `{sessionId,requestId,sequence,type,payload}`。增量仅临时展示，最终消息覆盖增量；等待 prompt 与 waitForIdle 并检查 stopReason，不能以 agent_end 当作业务成功。断流默认继续执行；显式停止、超时或退出才取消。慢客户端缓冲有上限，关闭流后仍可查询终态。
+
+从质量助手输入框的「能力」菜单选择「标准比对」，粘贴客户要求后发送。此能力使用 `capability: "standard_comparison"`，在会话中查找适用的对照条款并列出差异、依据和待补资料。终态结果和历史消息可包含 `standardComparison`，引用可从当前会话回查。
 
 ## 记忆与验证
 

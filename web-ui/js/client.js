@@ -26,7 +26,14 @@
 		const value = asObject(payload);
 		if (isRecord(value.final)) return value.final;
 		if (isRecord(value.result)) return value.result;
-		if (typeof value.status === "string" && ("reply" in value || "sources" in value || "citationValidation" in value))
+		if (
+			typeof value.status === "string" &&
+			("reply" in value ||
+				"sources" in value ||
+				"citationValidation" in value ||
+				"standardComparison" in value ||
+				"capability" in value)
+		)
 			return value;
 		return null;
 	}
@@ -305,12 +312,14 @@
 			return asObject(response.data);
 		}
 
-		async sendMessage(sessionId, { requestId, message, onEvent, signal } = {}) {
+		async sendMessage(sessionId, { requestId, message, capability, onEvent, signal } = {}) {
 			// requestId 是服务端去重和断流恢复的关联键；202 或异常都由上层查询同一请求。
+			const body = { requestId, message };
+			if (capability) body.capability = capability;
 			const response = await this.fetchResponse(`/api/sessions/${pathPart(sessionId)}/messages`, {
 				method: "POST",
 				headers: { Accept: "text/event-stream" },
-				body: { requestId, message },
+				body,
 				signal,
 			});
 			const contentType = response.headers.get("content-type")?.toLowerCase() || "";

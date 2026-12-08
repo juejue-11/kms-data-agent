@@ -2353,3 +2353,526 @@ body[data-voice-busy="true"] #send-btn {
     background: var(--brand-blue);
     color: #ffffff;
 }
+
+/* ===== 能力选择与标准比对结果 ===== */
+
+.capability-tool-wrap {
+    position: relative;
+}
+
+.composer-tool.is-selected {
+    border-color: var(--pcb-focus);
+    color: var(--pcb-action);
+    background: var(--pcb-selected);
+}
+
+.capability-menu {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 0;
+    z-index: 20;
+    width: min(278px, calc(100vw - 44px));
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
+}
+
+.capability-menu[hidden] {
+    display: none;
+}
+
+.capability-menu-heading {
+    padding: 4px 8px 7px;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 650;
+}
+
+.capability-option {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: 9px;
+    width: 100%;
+    align-items: start;
+    padding: 9px 8px;
+    border-radius: 7px;
+    color: var(--text);
+    background: transparent;
+    text-align: left;
+}
+
+.capability-option:hover,
+.capability-option:focus-visible,
+.capability-option[aria-checked="true"] {
+    color: var(--brand-blue-hover);
+    background: var(--pcb-hover);
+}
+
+.capability-option svg {
+    width: 17px;
+    height: 17px;
+    margin-top: 1px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.7;
+}
+
+.capability-option-copy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.capability-option-copy strong {
+    font-size: 12.5px;
+    font-weight: 650;
+}
+
+.capability-option-copy small {
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.capability-chip {
+    display: inline-flex;
+    height: 30px;
+    max-width: 180px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 5px 0 8px;
+    border: 1px solid #b7d4c7;
+    border-radius: var(--pcb-control-radius);
+    color: var(--pcb-action);
+    background: var(--pcb-selected);
+    font-size: 12px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.capability-chip[hidden] {
+    display: none;
+}
+
+.capability-chip > svg {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.7;
+}
+
+.capability-chip > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.capability-chip > button {
+    display: inline-flex;
+    width: 22px;
+    height: 22px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 4px;
+    color: inherit;
+    background: transparent;
+}
+
+.capability-chip > button:hover,
+.capability-chip > button:focus-visible {
+    color: var(--pcb-action-hover);
+    background: rgba(15, 76, 58, 0.1);
+}
+
+.capability-chip > button:disabled {
+    opacity: 0.45;
+}
+
+.capability-chip > button svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+}
+
+.message-capability {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 4px 8px;
+    border: 1px solid #c8dcd2;
+    border-radius: 5px;
+    color: var(--pcb-action);
+    background: #f1f7f4;
+    font-size: 11.5px;
+    font-weight: 650;
+    line-height: 1.35;
+}
+
+.message-capability svg {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.7;
+}
+
+.ai-message .bubble {
+    max-width: min(100%, 960px);
+}
+
+.standard-comparison {
+    width: 100%;
+    overflow: hidden;
+    border: 1px solid #cbd9d4;
+    border-radius: 10px;
+    color: var(--text);
+    background: var(--surface);
+}
+
+.standard-comparison-analysis {
+    margin-top: 12px;
+}
+
+.standard-comparison-analysis > summary {
+    width: fit-content;
+    padding: 5px 0;
+    color: var(--pcb-action);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.standard-comparison-analysis[open] > summary {
+    margin-bottom: 8px;
+}
+
+.standard-comparison-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 17px 18px 15px;
+    border-bottom: 1px solid var(--line);
+}
+
+.standard-comparison-title {
+    color: var(--pcb-ink);
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.standard-comparison-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 12px;
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.standard-comparison-count[data-status="difference"] {
+    color: #925a05;
+}
+
+.standard-comparison-count[data-status="match"] {
+    color: var(--pcb-action);
+}
+
+.standard-comparison-count[data-status="missing"],
+.standard-comparison-count[data-status="not_comparable"] {
+    color: #5f6f6a;
+}
+
+.standard-comparison-copy {
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--pcb-control-line);
+    border-radius: var(--pcb-control-radius);
+    color: var(--pcb-action);
+    background: var(--surface);
+    font-size: 12px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.standard-comparison-copy:hover,
+.standard-comparison-copy:focus-visible {
+    border-color: var(--pcb-focus);
+    background: var(--pcb-hover);
+}
+
+.standard-comparison-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.standard-comparison-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 13px;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+}
+
+.standard-comparison-table th,
+.standard-comparison-table td {
+    padding: 12px 15px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+
+.standard-comparison-table thead th {
+    color: var(--text-muted);
+    background: #f3f7f5;
+    font-size: 12px;
+    font-weight: 650;
+}
+
+/* 固定列宽，避免长条款把检验项目和客户要求挤成窄列。 */
+.standard-comparison-table thead th:nth-child(1) {
+    width: 20%;
+}
+
+.standard-comparison-table thead th:nth-child(2) {
+    width: 23%;
+}
+
+.standard-comparison-table thead th:nth-child(3) {
+    width: 28%;
+}
+
+.standard-comparison-table tbody th {
+    color: var(--pcb-ink);
+    font-weight: 650;
+}
+
+.standard-comparison-table tbody tr:last-child th,
+.standard-comparison-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.standard-comparison-reference-label {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.standard-comparison-status-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+
+.standard-comparison-difference {
+    margin-top: 4px;
+    color: var(--pcb-ink);
+}
+
+.standard-comparison-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 22px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.standard-comparison-status-dot {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.standard-comparison-status[data-status="difference"] {
+    color: #925a05;
+    background: #fff4df;
+}
+
+.standard-comparison-status[data-status="match"] {
+    color: var(--pcb-action);
+    background: #eaf4ee;
+}
+
+.standard-comparison-status[data-status="missing"],
+.standard-comparison-status[data-status="not_comparable"] {
+    color: #5f6f6a;
+    background: #eef2f1;
+}
+
+.standard-comparison-citations {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.standard-comparison-citations:empty {
+    display: none;
+}
+
+.standard-comparison-citation {
+    width: auto;
+    min-width: 0;
+    height: auto;
+    min-height: 22px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+}
+
+.standard-comparison-evidence {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 10px 15px;
+    border-top: 1px solid var(--line);
+    color: var(--text-muted);
+    background: #f7faf8;
+    font-size: 11.5px;
+}
+
+.standard-comparison-evidence-label {
+    font-weight: 650;
+}
+
+.standard-comparison-missing {
+    padding: 12px 15px 13px;
+    border-top: 1px solid var(--line);
+    background: #fbfcfb;
+}
+
+.standard-comparison-missing h4 {
+    margin-bottom: 5px;
+    color: var(--pcb-ink);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.standard-comparison-missing ul {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+    .standard-comparison-header {
+        gap: 10px;
+        padding: 14px 14px 13px;
+    }
+
+    .standard-comparison-title {
+        font-size: 17px;
+    }
+
+    .standard-comparison-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .standard-comparison-table,
+    .standard-comparison-table tbody,
+    .standard-comparison-table tr,
+    .standard-comparison-table th,
+    .standard-comparison-table td {
+        display: block;
+        width: 100%;
+    }
+
+    .standard-comparison-table tbody tr {
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+    }
+
+    .standard-comparison-table tbody tr:last-child {
+        border-bottom: 0;
+    }
+
+    .standard-comparison-table tbody td {
+        display: grid;
+        grid-template-columns: minmax(76px, 0.4fr) minmax(0, 1fr);
+        gap: 10px;
+        padding: 4px 0;
+        border: 0;
+    }
+
+    .standard-comparison-table tbody td::before {
+        color: var(--text-muted);
+        content: attr(data-label);
+        font-size: 11px;
+        font-weight: 600;
+    }
+
+    .standard-comparison-table tbody th {
+        padding: 0 0 4px;
+        border: 0;
+        font-size: 14px;
+    }
+
+    .standard-comparison-reference-label {
+        display: inline;
+        margin: 0 5px 0 0;
+    }
+
+    .standard-comparison-evidence,
+    .standard-comparison-missing {
+        padding-right: 14px;
+        padding-left: 14px;
+    }
+}
+
+@media (max-width: 480px) {
+    .capability-menu {
+        width: min(250px, calc(100vw - 32px));
+    }
+
+    .capability-chip {
+        max-width: 150px;
+    }
+
+    .standard-comparison-header {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .standard-comparison-copy {
+        align-self: flex-start;
+    }
+}

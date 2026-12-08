@@ -10,7 +10,13 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { AppError, type RequestStatus, requireId } from "../contracts/protocol.ts";
+import {
+	AppError,
+	isRequestCapability,
+	type RequestCapability,
+	type RequestStatus,
+	requireId,
+} from "../contracts/protocol.ts";
 
 // 会话元数据把业务会话与 Pi 历史文件绑定，并记录恢复所需的持久化状态。
 export interface SessionMetadata {
@@ -37,6 +43,7 @@ export interface RequestMetadata {
 	status: RequestStatus;
 	createdAt: string;
 	updatedAt: string;
+	capability?: RequestCapability;
 	startEntryId?: string;
 	answerEntryId?: string;
 	errorCode?: string;
@@ -116,7 +123,8 @@ export class SessionStore {
 				value.schemaVersion !== 1 ||
 				value.requestId !== requestId ||
 				!["accepted", "running", "succeeded", "failed", "cancelled", "interrupted"].includes(value.status) ||
-				!/^[a-f0-9]{64}$/.test(value.messageHash)
+				!/^[a-f0-9]{64}$/.test(value.messageHash) ||
+				(value.capability !== undefined && !isRequestCapability(value.capability))
 			)
 				throw new Error("Invalid request");
 			return value;
