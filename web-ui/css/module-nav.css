@@ -1,10 +1,10 @@
 /* 质量助手与客诉工作台共用颜色、导航和控件尺寸。 */
 :root {
-	--pcb-module-height: 58px;
+	--pcb-module-height: 64px;
 	--pcb-workspace-height: calc(100dvh - var(--pcb-module-height));
-	--pcb-nav-bg: #182924;
-	--pcb-copper: #c88a2e;
-	--pcb-nav-active: #92c4ac;
+	--pcb-nav-bg: #ffffff;
+	--pcb-copper: #6750cc;
+	--pcb-nav-active: #6750cc;
 	--pcb-sidebar-width: 232px;
 	--pcb-sidebar-padding: 18px 16px;
 	--pcb-sidebar-row: 42px;
@@ -12,24 +12,24 @@
 	--pcb-icon-stroke: 1.7;
 	--pcb-sidebar-compact: 76px;
 	--pcb-sidebar-drawer: min(280px, 88vw);
-	--pcb-canvas: #f8fafc;
-	--pcb-sidebar-surface: #f7f9fa;
+	--pcb-canvas: #f8f7ff;
+	--pcb-sidebar-surface: #faf9ff;
 	--pcb-surface: #ffffff;
-	--pcb-line: #dce4e2;
-	--pcb-control-line: #c8d5d0;
-	--pcb-ink: #202d2a;
-	--pcb-muted: #526360;
-	--pcb-action: #0f4c3a;
-	--pcb-action-hover: #0b3b2d;
-	--pcb-selected: #e5efea;
-	--pcb-hover: #edf3f0;
-	--pcb-focus: #25715b;
-	--pcb-focus-ring: 0 0 0 2px #25715b30;
-	--pcb-page-bar-height: 68px;
-	--pcb-control-radius: 6px;
+	--pcb-line: #e6e1f2;
+	--pcb-control-line: #d9d2ec;
+	--pcb-ink: #211c35;
+	--pcb-muted: #665f79;
+	--pcb-action: #6750cc;
+	--pcb-action-hover: #523cb6;
+	--pcb-selected: #f1edff;
+	--pcb-hover: #f6f4ff;
+	--pcb-focus: #6750cc;
+	--pcb-focus-ring: 0 0 0 2px #6750cc30;
+	--pcb-page-bar-height: 64px;
+	--pcb-control-radius: 8px;
 	--pcb-page-title-size: 22px;
-	--pcb-page-gutter: 28px;
-	--pcb-drawer-overlay: #202d2a55;
+	--pcb-page-gutter: 32px;
+	--pcb-drawer-overlay: #211c3555;
 	--pcb-font-sans: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
 }
 
@@ -119,7 +119,7 @@
 	}
 
 	.pcb-workspace-sidebar {
-		box-shadow: 4px 0 16px #202d2a16;
+		box-shadow: 4px 0 16px #211c3516;
 	}
 }
 
@@ -132,7 +132,7 @@
 	gap: clamp(14px, 3vw, 40px);
 	height: var(--pcb-module-height);
 	padding: 0 clamp(16px, 2.4vw, 32px);
-	border-bottom: 1px solid #2d4139;
+	border-bottom: 1px solid #ebe8f4;
 	background: var(--pcb-nav-bg);
 	color: #fff;
 }
@@ -141,7 +141,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 10px;
-	color: #f7f9fa;
+	color: #211c35;
 	font-size: 14.5px;
 	font-weight: 600;
 	letter-spacing: 0.02em;
@@ -164,18 +164,20 @@
 	gap: 6px;
 }
 
-/* 两个模块使用相同的文字页签和底部选中线。 */
+/* 三个模块使用相同的文字页签和底部选中线。 */
 .pcb-module-nav a {
 	position: relative;
 	display: inline-flex;
 	align-items: center;
 	padding: 0 clamp(10px, 1.6vw, 18px);
-	color: #c4d3cd;
+	color: #534c68;
 	font-size: 13px;
 	font-weight: 600;
 	text-decoration: none;
 	white-space: nowrap;
-	transition: color 160ms ease, background 160ms ease;
+	transition:
+		color 160ms ease,
+		background 160ms ease;
 }
 
 .pcb-module-nav a::after {
@@ -190,13 +192,12 @@
 }
 
 .pcb-module-nav a:hover {
-	color: #fff;
-	background: rgba(255, 255, 255, 0.045);
+	color: var(--pcb-action);
+	background: var(--pcb-hover);
 }
 
 .pcb-module-nav a[aria-current="page"] {
-	color: #ffffff;
-	background: #ffffff0a;
+	color: var(--pcb-action);
 }
 
 .pcb-module-nav a[aria-current="page"]::after {
@@ -258,8 +259,12 @@
 }
 
 @media (max-width: 760px) {
-	.pcb-panel-collapse { display: none; }
-	.pcb-drawer-close { display: inline; }
+	.pcb-panel-collapse {
+		display: none;
+	}
+	.pcb-drawer-close {
+		display: inline;
+	}
 }
 
 /* 会话和案件入口共享悬停、选中和键盘焦点。 */
@@ -270,7 +275,7 @@
 
 .pcb-workspace-sidebar :is(.session-item.active, .case-nav-item.is-active) {
 	background: var(--pcb-selected);
-	outline: 1px solid #c7dbd2;
+	outline: 1px solid #d8cef9;
 	outline-offset: -1px;
 	color: var(--pcb-action);
 }
@@ -278,4 +283,57 @@
 :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
 	outline: 2px solid var(--pcb-focus);
 	outline-offset: 2px;
+}
+
+/* 三个模块统一一级导航高度，客诉业务页签保留为第二层。 */
+.pcb-module-bar { gap: 28px; padding-inline: clamp(16px, 2.5vw, 40px); background: #fff; }
+.pcb-module-nav { align-self: stretch; flex: 0 0 auto; }
+.pcb-module-nav a { padding-inline: 14px; font-size: 14px; }
+.pcb-primary-action { min-height: 36px; border-radius: 8px; }
+/* 操作区与品牌标识共用顶栏中线。 */
+#chat-actions {
+	margin-left: auto;
+	align-self: center;
+}
+.assistant-app #sidebar-expand-btn { width: auto; gap: 6px; padding-inline: 10px; flex: none; font-size: 14px; }
+.assistant-app #sidebar-expand-btn[hidden] { display: none; }
+#app-shell .sidebar { position: fixed; top: var(--pcb-module-height); bottom: 0; left: 0; width: min(340px, 88vw); min-width: 0; height: auto; z-index: 32; background: white; }
+#app-shell.sidebar-collapsed .sidebar { display: none; }
+#app-shell.sidebar-open .sidebar-backdrop:not([hidden]) { position: fixed; inset: var(--pcb-module-height) 0 0; display: block; z-index: 30; background: #211c3533; }
+#app-shell .pcb-drawer-close { display: inline; }
+#app-shell .pcb-panel-collapse { display: none; }
+.workspace-links { align-self: stretch; flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; justify-content: center; gap: 2px; white-space: nowrap; }
+.workspace-links .case-nav-item { min-height: 0; padding: 0 9px; border-radius: 0; font-size: 12px; }
+.workspace-links .case-nav-item.is-active { position: relative; background: transparent; color: var(--pcb-action); }
+.workspace-links .case-nav-item.is-active::after { position: absolute; right: 8px; bottom: 0; left: 8px; height: 2px; background: var(--pcb-action); content: ""; }
+body.cases-app .pcb-module-bar { height: var(--pcb-module-height); gap: 14px; }
+#sidebar-new-case { flex: 0 0 auto; margin-left: auto; }
+.case-topbar { background: #fff; }
+@media (max-width: 1250px) and (min-width: 761px) {
+ body.cases-app .pcb-module-bar { height: var(--pcb-module-height); gap: 10px; padding-inline: 16px; }
+ body.cases-app .workspace-links .case-nav-item { padding-inline: 5px; font-size: 11px; }
+ body.cases-app .pcb-module-nav { gap: 0; }
+ body.cases-app .pcb-module-nav a { padding-inline: 8px; }
+}
+@media (max-width: 760px) {
+ body.assistant-app, body.cases-app, body.review-app { --pcb-module-height: 104px; --pcb-workspace-height: calc(100dvh - var(--pcb-module-height)); }
+ .pcb-module-bar, body.cases-app .pcb-module-bar { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: 52px 48px; gap: 0 6px; padding: 0 14px; }
+ .pcb-module-brand { grid-column: 1; grid-row: 1; }
+ body .pcb-module-nav { grid-column: 1 / 3; grid-row: 2; height: 48px; justify-content: space-between; gap: 0; }
+ body .pcb-module-nav a, body.cases-app .pcb-module-nav a { padding-inline: 7px; font-size: 12px; }
+ body .workspace-links { grid-column: 1 / 3; grid-row: 3; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+ body .workspace-links::-webkit-scrollbar { display: none; }
+ body .workspace-links .case-nav-item { flex: 0 0 auto; padding-inline: 10px; font-size: 12px; }
+ #chat-actions { grid-column: 2; grid-row: 1; z-index: 1; }
+ body.cases-app #sidebar-new-case { grid-column: 2; grid-row: 1; position: relative; top: auto; right: auto; z-index: 1; min-height: 32px; font-size: 12px; }
+ /* 客诉分区独占第三行，避免覆盖产品导航。 */
+ body.cases-app { --pcb-module-height: 148px; }
+ body.cases-app .pcb-module-bar { grid-template-rows: 52px 48px 47px; }
+
+}
+@media (max-width: 420px) {
+ .pcb-module-bar, body.cases-app .pcb-module-bar { padding-inline: 10px; }
+ .pcb-module-brand { gap: 6px; font-size: 12px; }
+ .pcb-module-mark { width: 26px; height: 26px; }
+ body .pcb-module-nav a, body.cases-app .pcb-module-nav a { padding-inline: 5px; font-size: 13px; }
 }

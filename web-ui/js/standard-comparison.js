@@ -87,16 +87,6 @@
 		parent.appendChild(node);
 	}
 
-	function appendReference(parent, row) {
-		if (row.referenceLabel) {
-			const label = document.createElement("span");
-			label.className = "standard-comparison-reference-label";
-			label.textContent = row.referenceLabel;
-			parent.appendChild(label);
-		}
-		appendText(parent, row.reference);
-	}
-
 	function countRows(rows, status) {
 		return rows.filter((row) => row.status === status).length;
 	}
@@ -180,37 +170,21 @@
 		root.appendChild(header);
 
 		if (comparison.rows.length) {
-			const tableWrap = document.createElement("div");
-			tableWrap.className = "standard-comparison-table-wrap";
-			const table = document.createElement("table");
-			table.className = "standard-comparison-table";
-			const head = document.createElement("thead");
-			const headRow = document.createElement("tr");
-			for (const label of ["检验项目", "客户要求", "对照值", "差异 / 状态"]) {
-				const cell = document.createElement("th");
-				cell.scope = "col";
-				cell.textContent = label;
-				headRow.appendChild(cell);
-			}
-			head.appendChild(headRow);
-			table.appendChild(head);
-			const body = document.createElement("tbody");
+			const relations = document.createElement("div");
+			relations.className = "standard-comparison-relations";
+			relations.setAttribute("role", "list");
 			for (const row of comparison.rows) {
-				const tableRow = document.createElement("tr");
-				const itemCell = document.createElement("th");
-				itemCell.scope = "row";
-				itemCell.textContent = row.item;
-				const customerCell = document.createElement("td");
-				customerCell.dataset.label = "客户要求";
-				appendText(customerCell, row.customer);
-				const referenceCell = document.createElement("td");
-				referenceCell.dataset.label = "对照值";
-				const reference = document.createElement("div");
-				appendReference(reference, row);
-				referenceCell.appendChild(reference);
-				const differenceCell = document.createElement("td");
-				differenceCell.dataset.label = "差异 / 状态";
-				const comparisonResult = document.createElement("div");
+				const relation = document.createElement("article");
+				relation.className = "standard-comparison-relation";
+				relation.dataset.status = row.status;
+				relation.setAttribute("role", "listitem");
+
+				const relationHeader = document.createElement("div");
+				relationHeader.className = "standard-comparison-relation-header";
+				const item = document.createElement("h4");
+				item.className = "standard-comparison-item";
+				item.textContent = row.item;
+				relationHeader.appendChild(item);
 				const statusLine = document.createElement("div");
 				statusLine.className = "standard-comparison-status-line";
 				appendStatus(statusLine, row.status);
@@ -218,20 +192,52 @@
 				rowCitations.className = "standard-comparison-citations";
 				appendCitationLinks(rowCitations, row.evidenceIds, sources, invalidIds, sourceTitle);
 				if (rowCitations.childElementCount) statusLine.appendChild(rowCitations);
-				comparisonResult.appendChild(statusLine);
+				relationHeader.appendChild(statusLine);
+				relation.appendChild(relationHeader);
+
+				const flow = document.createElement("div");
+				flow.className = "standard-comparison-relation-flow";
+				const customer = document.createElement("div");
+				customer.className = "standard-comparison-relation-field";
+				const customerLabel = document.createElement("span");
+				customerLabel.className = "standard-comparison-field-label";
+				customerLabel.textContent = "客户要求";
+				const customerValue = document.createElement("strong");
+				customerValue.className = "standard-comparison-field-value";
+				appendText(customerValue, row.customer);
+				customer.append(customerLabel, customerValue);
+				flow.appendChild(customer);
+
+				const arrow = document.createElement("span");
+				arrow.className = "standard-comparison-relation-arrow";
+				arrow.setAttribute("aria-hidden", "true");
+				arrow.textContent = "→";
+				flow.appendChild(arrow);
+
+				const reference = document.createElement("div");
+				reference.className = "standard-comparison-relation-field";
+				const referenceLabel = document.createElement("span");
+				referenceLabel.className = "standard-comparison-field-label";
+				referenceLabel.textContent = row.referenceLabel || "对照值";
+				const referenceValue = document.createElement("strong");
+				referenceValue.className = "standard-comparison-field-value";
+				appendText(referenceValue, row.reference);
+				reference.append(referenceLabel, referenceValue);
+				flow.appendChild(reference);
+				relation.appendChild(flow);
+
+				const comparisonResult = document.createElement("div");
+				comparisonResult.className = "standard-comparison-relation-result";
 				if (row.difference) {
 					const differenceText = document.createElement("div");
 					differenceText.className = "standard-comparison-difference";
 					differenceText.textContent = row.difference;
 					comparisonResult.appendChild(differenceText);
 				}
-				differenceCell.appendChild(comparisonResult);
-				tableRow.append(itemCell, customerCell, referenceCell, differenceCell);
-				body.appendChild(tableRow);
+				if (comparisonResult.childElementCount) relation.appendChild(comparisonResult);
+				relations.appendChild(relation);
 			}
-			table.appendChild(body);
-			tableWrap.appendChild(table);
-			root.appendChild(tableWrap);
+			root.appendChild(relations);
 		}
 
 		if (comparison.missing.length) {
@@ -250,20 +256,6 @@
 			root.appendChild(missingSection);
 		}
 
-		const evidenceIds = [...new Set(comparison.rows.flatMap((row) => row.evidenceIds))];
-		const footerCitations = document.createElement("div");
-		footerCitations.className = "standard-comparison-evidence";
-		const evidenceLabel = document.createElement("span");
-		evidenceLabel.className = "standard-comparison-evidence-label";
-		evidenceLabel.textContent = "对照依据";
-		footerCitations.appendChild(evidenceLabel);
-		const evidenceLinks = document.createElement("span");
-		evidenceLinks.className = "standard-comparison-citations";
-		appendCitationLinks(evidenceLinks, evidenceIds, sources, invalidIds, sourceTitle);
-		if (evidenceLinks.childElementCount) {
-			footerCitations.appendChild(evidenceLinks);
-			root.appendChild(footerCitations);
-		}
 		return root;
 	}
 

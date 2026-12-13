@@ -1,4 +1,4 @@
-/* ==========================================================================
+﻿/* ==========================================================================
    客诉案件工作台 · 设计令牌与全局样式
    案件页沿用公共工作区的画布、控件和导航。
    ========================================================================== */
@@ -5277,3 +5277,12 @@ button {
 		padding: 12px;
 	}
 }
+
+/* 客诉工作区二级页面沿用根因关联图的浅紫画布和克制边框。 */
+.case-shell { background: #f8f7ff; }
+#case-app { gap: 20px; padding: 28px 32px 44px; }
+.case-main.is-dashboard #case-app { max-width: 1540px; }
+.case-topbar { min-height: 64px; padding-inline: 32px; }
+.case-topbar .case-breadcrumb { font-size: 14px; }
+.case-nav-item.is-active { background: #f1edff; color: #6750cc; }
+@media (max-width: 760px) { #case-app { padding: 18px 16px 32px; } .case-topbar { padding-inline: 16px; } }

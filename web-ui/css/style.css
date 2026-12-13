@@ -853,16 +853,28 @@ select:focus-visible,
 /* 空会话使用同一内容轴，消息出现后恢复原来的对话布局。 */
 .main:has(.welcome) {
     --content-width: 832px;
+    --welcome-gutter: clamp(18px, 4vw, 48px);
+    container-type: inline-size;
+}
+
+/* 欢迎页上下平分剩余高度，输入增高时优先收起留白。 */
+/* 两块内容都按主区域宽度计算，滚动条只占用外侧留白。 */
+.main:has(.welcome) :is(.welcome, .input-area) {
+    width: min(var(--content-width), 100cqw - 2 * var(--welcome-gutter));
 }
 
 .chat-box:has(.welcome) {
+    flex: 1 1 auto;
+    padding-inline: 0;
+    scrollbar-gutter: stable both-edges;
     padding-bottom: 16px;
 }
 
 .main:has(.welcome) .composer-region {
     position: relative;
-    flex: 0 0 auto;
-    padding-bottom: clamp(20px, 13dvh, 120px);
+    flex: 1 0 auto;
+    padding-inline: 0;
+    padding-bottom: 20px;
 }
 
 .welcome {
@@ -995,7 +1007,7 @@ select:focus-visible,
 
 @media (max-width: 760px) {
     .main:has(.welcome) .composer-region {
-        padding-bottom: clamp(16px, 8dvh, 64px);
+        padding-bottom: 16px;
     }
 
     .welcome-intro {

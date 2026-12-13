@@ -12,6 +12,7 @@ import { createPdfReport, createPptxReport } from "../cases/report-export.ts";
 import type { CaseHypothesis, ComplaintCase } from "../cases/types.ts";
 import { repositoryRoot } from "../config.ts";
 import { AppError, isTerminal } from "../contracts/protocol.ts";
+import { ReviewStore } from "../reviews/store.ts";
 import { checkOrigin, createIdentity } from "./identity.ts";
 import { eventStream } from "./stream.ts";
 
@@ -148,6 +149,24 @@ async function optionalBody(request: IncomingMessage, maxBytes = 70000): Promise
 export function createHttpServer(service: AgentService, dataDir: string, cases = new CaseStore(dataDir)) {
 	const identity = createIdentity(dataDir);
 	const staticRoot = resolve(repositoryRoot, "web-ui");
+	const reviews = new ReviewStore(dataDir);
+	// 首次打开独立工作区时在内存中打包，所有会话只共享前端代码。
+	const entries = new Map([
+		["/cases/graph.js", "cases/graph.jsx"],
+		["/reviews/workbench.js", "reviews/Workbench.jsx"],
+	]);
+	const bundles = new Map<string, Promise<Uint8Array>>();
+	async function bundle(entry: string) {
+		const { build } = await import("esbuild");
+		const result = await build({
+			entryPoints: [resolve(staticRoot, entry)],
+			bundle: true,
+			format: "esm",
+			minify: true,
+			write: false,
+		});
+		return result.outputFiles[0].contents;
+	}
 	const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
 		response.setHeader("X-Content-Type-Options", "nosniff");
 		response.setHeader("Referrer-Policy", "same-origin");
@@ -156,10 +175,27 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 		if (!url.pathname.startsWith("/api/")) {
 			// 仅公开 web-ui 下的文件，解析后的绝对路径必须仍位于静态根目录内。
 			if (request.method !== "GET" && request.method !== "HEAD") throw new AppError("NOT_FOUND", 404);
+			const entry = entries.get(url.pathname);
+			if (entry) {
+				let pending = bundles.get(entry);
+				if (!pending) {
+					pending = bundle(entry).catch((error) => {
+						bundles.delete(entry);
+						throw error;
+					});
+					bundles.set(entry, pending);
+				}
+				const code = await pending;
+				response.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+				response.end(request.method === "HEAD" ? undefined : code);
+				return;
+			}
 			const publicPath =
 				url.pathname === "/cases" || url.pathname === "/cases/"
 					? "/cases/index.html"
-					: decodeURIComponent(url.pathname);
+					: /^\/reviews\/?$/.test(url.pathname)
+						? "/reviews/index.html"
+						: decodeURIComponent(url.pathname);
 			const path = resolve(staticRoot, `.${publicPath === "/" ? "/index.html" : publicPath}`);
 			if (!path.startsWith(`${staticRoot}${sep}`)) throw new AppError("NOT_FOUND", 404);
 			let stat: Stats;
@@ -192,6 +228,21 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 		const ownerId = identity(request, response);
 		// ownerId 只能取自服务器验证的 Cookie，忽略请求正文中的身份声明。
 		const parts = url.pathname.split("/").filter(Boolean);
+		if (parts[1] === "reviews") {
+			if (parts.length === 2 && request.method === "GET") {
+				json(response, 200, reviews.list(ownerId));
+				return;
+			}
+			if (parts.length === 2 && request.method === "POST") {
+				json(response, 201, reviews.create(ownerId, await body(request)));
+				return;
+			}
+			if (parts.length === 3 && request.method === "PATCH") {
+				json(response, 200, reviews.update(ownerId, parts[2], await body(request, 512 * 1024)));
+				return;
+			}
+			throw new AppError("NOT_FOUND", 404);
+		}
 		if (parts[1] === "cases") {
 			if (parts.length === 2 && request.method === "GET") {
 				json(response, 200, cases.ensureInitialCases(ownerId, resolve(repositoryRoot, "..", "客诉报告")));

@@ -1,8 +1,9 @@
-// 顶栏在两个工作区之间切换时保留当前案件，避免聊天和案件页面变成两套断开的入口。
+// 工作区切换保留当前案件与返回地址。
 (() => {
 	const caseLink = document.querySelector('[data-pcb-module="cases"]');
 	const chatLink = document.querySelector('[data-pcb-module="chat"]');
-	if (!caseLink || !chatLink) return;
+	const reviewLink = document.querySelector('[data-pcb-module="review"]');
+	if (!caseLink || !chatLink || !reviewLink) return;
 
 	function isCasesPath(pathname = location.pathname) {
 		return /^\/cases\/?$/.test(pathname);
@@ -30,8 +31,14 @@
 
 	function syncLocation() {
 		const casesPath = isCasesPath();
+		const reviewsPath = /^\/reviews\/?$/.test(location.pathname);
 		const params = new URLSearchParams(location.search);
 		const caseId = params.get("caseId");
+		const active = casesPath ? caseLink : reviewsPath ? reviewLink : chatLink;
+		for (const link of [chatLink, reviewLink, caseLink]) {
+			if (link === active) link.setAttribute("aria-current", "page");
+			else link.removeAttribute("aria-current");
+		}
 		const view = casesPath ? params.get("view") || "overview" : params.get("caseView") || "overview";
 		try {
 			if (casesPath) {
@@ -39,18 +46,25 @@
 				if (caseId) chatLink.href = buildChatLocation(caseId, view);
 				const saved = sessionStorage.getItem("pcb.lastChatLocation");
 				if (!caseId && saved && /^\/(?:\?|$)/.test(saved)) chatLink.href = saved;
+			} else if (reviewsPath) {
+				const chat = sessionStorage.getItem("pcb.lastChatLocation");
+				const cases = sessionStorage.getItem("pcb.lastCaseLocation");
+				if (chat && /^\/(?:\?|$)/.test(chat)) chatLink.href = chat;
+				if (cases && /^\/cases(?:\?|$)/.test(cases)) caseLink.href = cases;
 			} else {
 				sessionStorage.setItem("pcb.lastChatLocation", currentLocation());
 				if (caseId) caseLink.href = buildCaseLocation(caseId, view);
 				const saved = sessionStorage.getItem("pcb.lastCaseLocation");
-				if (!caseId && saved && /^\/cases(?:\?|$)/.test(saved)) caseLink.href = saved;
+				if (saved && /^\/cases(?:\?|$)/.test(saved)) {
+					const previous = new URL(saved, location.origin);
+					const previousView = previous.searchParams.get("view") || "overview";
+					if (!caseId || (previous.searchParams.get("caseId") === caseId && previousView === view)) {
+						caseLink.href = saved;
+					}
+				}
 			}
-			chatLink.toggleAttribute("aria-current", !casesPath);
-			caseLink.toggleAttribute("aria-current", casesPath);
 		} catch {
-			// 浏览器关闭会话存储时，顶栏仍能打开案件列表。
-			chatLink.toggleAttribute("aria-current", !casesPath);
-			caseLink.toggleAttribute("aria-current", casesPath);
+			// 会话存储不可用时使用页面的默认入口。
 		}
 	}
 

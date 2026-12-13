@@ -1,0 +1,517 @@
+﻿/*
+ * 质量助手 · 方案二视觉覆盖
+ * 只负责内容工作区、欢迎态、输入区和抽屉内部的视觉层。
+ * 顶部产品导航、侧栏开合尺寸和标准比对结果由各自模块维护。
+ */
+
+:root {
+	--assistant-purple: #6750cc;
+	--assistant-purple-deep: #533bb5;
+	--assistant-purple-soft: #f1edff;
+	--assistant-purple-line: #d9d1fa;
+	--assistant-ink: #211c35;
+	--assistant-muted: #736d84;
+	--assistant-canvas: #f8f6ff;
+	--assistant-line: #e8e3f2;
+	--assistant-surface: #ffffff;
+	--assistant-danger: #c33851;
+	--assistant-dot: rgba(164, 149, 230, 0.32);
+	--assistant-shadow: 0 16px 38px rgba(70, 53, 142, 0.08);
+}
+
+/* 内容区域采用方案二的淡紫点阵，保持长对话中的阅读方向。 */
+body {
+	color: var(--assistant-ink);
+	background: var(--assistant-canvas);
+}
+
+.app,
+.main {
+	background: var(--assistant-canvas);
+}
+
+.sidebar {
+	background: #ffffff;
+	border-right-color: var(--assistant-line);
+}
+
+.session-list {
+	scrollbar-color: #c9bff0 transparent;
+}
+
+.session-list::-webkit-scrollbar-thumb {
+	background: #c9bff0;
+}
+
+.session-item {
+	border: 1px solid transparent;
+	border-radius: 11px;
+}
+
+.session-item:hover,
+.session-item:focus-within {
+	background: #faf9ff;
+	border-color: var(--assistant-purple-line);
+}
+
+.session-item.active {
+	background: var(--assistant-purple-soft);
+	border-color: var(--assistant-purple-line);
+	color: var(--assistant-purple);
+}
+
+.session-item-main {
+	padding-left: 13px;
+}
+
+.session-item-title {
+	color: var(--assistant-ink);
+}
+
+.session-item-meta,
+.session-empty,
+.session-group-heading {
+	color: var(--assistant-muted);
+}
+
+.session-menu {
+	border-color: var(--assistant-purple-line);
+	border-radius: 12px;
+	box-shadow: var(--assistant-shadow);
+}
+
+.session-action:hover {
+	color: var(--assistant-purple);
+	background: var(--assistant-purple-soft);
+}
+
+.sidebar-foot {
+	border-top-color: var(--assistant-line);
+}
+
+/* 二级标题栏保持白色，状态与案件上下文使用紫色语义。 */
+.topbar {
+	border-bottom-color: var(--assistant-line);
+	background: rgba(255, 255, 255, 0.96);
+}
+
+.topbar-title,
+.topbar-title-block {
+	color: var(--assistant-ink);
+}
+
+.run-status,
+.chat-case-context {
+	color: var(--assistant-muted);
+}
+
+.chat-case-context a,
+.save-case-hypothesis,
+.saved-case-hypothesis {
+	color: var(--assistant-purple);
+}
+
+.knowledge-status {
+	border-color: var(--assistant-purple-line);
+	color: var(--assistant-muted);
+	background: #fbfaff;
+}
+
+.knowledge-status[data-state="connected"] {
+	border-color: var(--assistant-purple-line);
+	color: var(--assistant-purple);
+	background: var(--assistant-purple-soft);
+}
+
+.knowledge-status[data-state="connected"] .knowledge-status-dot,
+.knowledge-status-dot {
+	background: var(--assistant-purple);
+}
+
+/* 对话区域只保留一条连续内容轴，用点阵提示工作区边界。 */
+.chat-box {
+	background:
+		radial-gradient(circle, var(--assistant-dot) 1px, transparent 1px) 0 0 / 16px 16px,
+		var(--assistant-canvas);
+	scrollbar-color: #c9bff0 transparent;
+}
+
+.chat-box::-webkit-scrollbar-thumb {
+	background: #c9bff0;
+}
+
+.jump-to-latest {
+	border-color: var(--assistant-purple-line);
+	color: var(--assistant-purple);
+	background: #ffffff;
+	box-shadow: 0 10px 24px rgba(70, 53, 142, 0.12);
+}
+
+.jump-to-latest:hover {
+	border-color: var(--assistant-purple);
+	background: var(--assistant-purple-soft);
+}
+
+/* 欢迎态以任务标题和可直接执行的提问为主，去掉标题下重复说明。 */
+.welcome {
+	padding: 26px;
+	border: 1px solid var(--assistant-purple-line);
+	border-radius: 24px;
+	background: rgba(255, 255, 255, 0.78);
+	box-shadow: var(--assistant-shadow);
+}
+
+.welcome-intro {
+	grid-template-columns: minmax(0, 1fr) minmax(220px, 330px);
+	margin-bottom: 24px;
+}
+
+.welcome-copy h1 {
+	color: var(--assistant-ink);
+	font-size: clamp(28px, 3vw, 38px);
+	letter-spacing: -0.04em;
+}
+
+.welcome-illustration {
+	border: 1px solid var(--assistant-purple-line);
+	border-radius: 18px;
+	background-color: var(--assistant-purple-soft);
+	background-image:
+		radial-gradient(circle, rgba(164, 149, 230, 0.36) 1px, transparent 1px),
+		linear-gradient(90deg, rgba(164, 149, 230, 0.12) 1px, transparent 1px),
+		linear-gradient(rgba(164, 149, 230, 0.12) 1px, transparent 1px);
+	background-size: 16px 16px;
+}
+
+.suggestions h2 {
+	margin-bottom: 10px;
+	color: var(--assistant-ink);
+	font-size: 14px;
+	font-weight: 700;
+}
+
+.suggestion-grid {
+	border-color: var(--assistant-purple-line);
+	border-radius: 15px;
+	background: #ffffff;
+}
+
+.suggestion-grid::after {
+	display: none;
+}
+
+.suggestion-card {
+	min-height: 58px;
+	color: var(--assistant-ink);
+	font-size: 13px;
+}
+
+.suggestion-card:nth-child(even),
+.suggestion-card:nth-child(n + 3) {
+	border-color: var(--assistant-line);
+}
+
+.suggestion-card svg {
+	color: var(--assistant-purple);
+	stroke: currentColor;
+}
+
+.suggestion-card:hover,
+.suggestion-card:focus-visible {
+	color: var(--assistant-purple);
+	background: var(--assistant-purple-soft);
+}
+
+/* 对话消息用轻边界区分角色，避免大面积色块干扰长文本阅读。 */
+.message {
+	gap: 12px;
+}
+
+.avatar {
+	border: 1px solid var(--assistant-purple-line);
+	border-radius: 11px;
+}
+
+.avatar.ai {
+	color: var(--assistant-purple);
+	background: var(--assistant-purple-soft);
+}
+
+.avatar.user {
+	color: var(--assistant-purple);
+	background: #ede9fe;
+}
+
+.ai-message .bubble {
+	padding: 16px 18px;
+	border: 1px solid var(--assistant-line);
+	border-radius: 16px 16px 16px 5px;
+	background: rgba(255, 255, 255, 0.9);
+	box-shadow: 0 6px 18px rgba(70, 53, 142, 0.04);
+}
+
+.ai-message .msg-text {
+	color: var(--assistant-ink);
+}
+
+.user-message .msg-text {
+	border-color: var(--assistant-purple-line);
+	border-radius: 16px 5px 16px 16px;
+	color: var(--assistant-ink);
+	background: var(--assistant-purple-soft);
+}
+
+.message-status {
+	color: var(--assistant-danger);
+}
+
+/* 底部输入区使用明确的白色操作面，适配长文本和手机窄屏。 */
+.composer-region {
+	padding-bottom: 18px;
+	background: linear-gradient(180deg, rgba(248, 246, 255, 0), var(--assistant-canvas) 20%);
+}
+
+.input-area {
+	padding: 15px 15px 11px 18px;
+	border-color: var(--assistant-purple-line);
+	border-radius: 18px;
+	background: rgba(255, 255, 255, 0.98);
+	box-shadow: 0 12px 28px rgba(70, 53, 142, 0.1);
+}
+
+.input-area:focus-within {
+	border-color: var(--assistant-purple);
+	box-shadow:
+		0 0 0 3px rgba(103, 80, 204, 0.13),
+		0 12px 28px rgba(70, 53, 142, 0.1);
+}
+
+#user-input {
+	color: var(--assistant-ink);
+}
+
+#user-input::placeholder {
+	color: var(--assistant-muted);
+}
+
+.composer-tool {
+	border-color: var(--assistant-purple-line);
+	border-radius: 9px;
+	color: var(--assistant-muted);
+	background: #ffffff;
+}
+
+.composer-tool:hover,
+.composer-tool[aria-expanded="true"],
+.composer-tool.is-selected {
+	border-color: var(--assistant-purple-line);
+	color: var(--assistant-purple);
+	background: var(--assistant-purple-soft);
+}
+
+.composer-hint,
+.composer-usage {
+	color: var(--assistant-muted);
+}
+
+#send-btn {
+	min-width: 84px;
+	border-color: var(--assistant-purple);
+	border-radius: 11px;
+	background: var(--assistant-purple);
+	box-shadow: none;
+}
+
+#send-btn:hover:not(:disabled) {
+	border-color: var(--assistant-purple-deep);
+	background: var(--assistant-purple-deep);
+}
+
+.process-menu,
+.capability-menu,
+.composer-usage-popover {
+	border-color: var(--assistant-purple-line);
+	border-radius: 13px;
+	background: #ffffff;
+	box-shadow: var(--assistant-shadow);
+}
+
+.process-menu button:hover,
+.process-menu button:focus-visible,
+.capability-option:hover,
+.capability-option:focus-visible,
+.capability-option[aria-checked="true"] {
+	color: var(--assistant-purple);
+	background: var(--assistant-purple-soft);
+}
+
+.capability-menu-heading,
+.capability-option-copy small {
+	color: var(--assistant-muted);
+}
+
+.capability-chip {
+	border-color: var(--assistant-purple-line);
+	border-radius: 9px;
+	color: var(--assistant-purple);
+	background: var(--assistant-purple-soft);
+}
+
+.capability-chip > button:hover,
+.capability-chip > button:focus-visible {
+	color: var(--assistant-purple-deep);
+	background: rgba(103, 80, 204, 0.12);
+}
+
+/* 弹窗和证据抽屉与主工作区使用同一层级和边界。 */
+.session-dialog,
+.evidence-dialog,
+.case-hypothesis-dialog {
+	border-color: var(--assistant-purple-line);
+	background: #ffffff;
+	box-shadow: 0 24px 60px rgba(70, 53, 142, 0.2);
+}
+
+.session-dialog::backdrop,
+.evidence-dialog::backdrop {
+	background: rgba(33, 28, 53, 0.34);
+}
+
+.session-dialog-content h2,
+.evidence-dialog-heading h2 {
+	color: var(--assistant-ink);
+}
+
+.session-title-input,
+.case-hypothesis-dialog :is(input:not([type="checkbox"]), select, textarea) {
+	border-color: var(--assistant-purple-line);
+	background: #fbfaff;
+}
+
+.session-title-input:focus,
+.case-hypothesis-dialog :is(input:not([type="checkbox"]), select, textarea):focus {
+	border-color: var(--assistant-purple);
+	box-shadow: 0 0 0 3px rgba(103, 80, 204, 0.13);
+}
+
+.dialog-button-primary {
+	border-color: var(--assistant-purple);
+	background: var(--assistant-purple);
+}
+
+.dialog-button-primary:hover {
+	border-color: var(--assistant-purple-deep);
+	background: var(--assistant-purple-deep);
+}
+
+.dialog-button-secondary {
+	border-color: var(--assistant-purple-line);
+	background: #ffffff;
+}
+
+.dialog-button-secondary:hover {
+	background: var(--assistant-purple-soft);
+}
+
+.evidence-dialog-header,
+.evidence-preview-footer {
+	border-color: var(--assistant-line);
+}
+
+.evidence-preview-location,
+.evidence-preview-error {
+	color: var(--assistant-muted);
+}
+
+.evidence-preview-text {
+	background: var(--assistant-canvas);
+}
+
+@media (max-width: 760px) {
+	.chat-box {
+		padding-top: 18px;
+	}
+
+	.welcome {
+		padding: 18px;
+		border-radius: 18px;
+	}
+
+	.welcome-intro {
+		grid-template-columns: 1fr;
+		gap: 16px;
+	}
+
+	.welcome-illustration {
+		max-height: 156px;
+		object-fit: cover;
+	}
+
+	.suggestion-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.suggestion-card:nth-child(even),
+	.suggestion-card:nth-child(n + 3) {
+		border-left: 0;
+		border-top: 1px solid var(--assistant-line);
+	}
+
+	.suggestion-card:first-child {
+		border-top: 0;
+	}
+
+	.ai-message .bubble {
+		padding: 13px 14px;
+	}
+
+	.composer-region {
+		padding-bottom: 12px;
+	}
+
+	.input-area {
+		padding: 12px 12px 10px 14px;
+		border-radius: 15px;
+	}
+
+	.composer-toolbar {
+		align-items: flex-end;
+	}
+
+	.composer-toolbar-left {
+		flex-wrap: wrap;
+	}
+
+	.composer-toolbar-right {
+		gap: 6px;
+	}
+
+	#send-btn {
+		min-width: 48px;
+	}
+}
+
+@media (max-width: 480px) {
+	.welcome-copy h1 {
+		font-size: 28px;
+	}
+
+	.welcome-illustration {
+		max-height: 132px;
+	}
+
+	.user-message .bubble {
+		max-width: 86%;
+	}
+
+	.message {
+		gap: 8px;
+	}
+}
+
+/* 欢迎态减弱装饰，让输入和可执行的快捷问题优先。 */
+.welcome { box-shadow: none; border-color: #e5dff8; border-radius: 18px; }
+.welcome-illustration { opacity: .82; max-height: 190px; }
+.welcome-copy h1 { margin-bottom: 0; }
+.composer-hint { font-size: 12px; }
+@media (max-width: 760px) { .welcome { padding: 18px; } .welcome-illustration { max-height: 156px; } }

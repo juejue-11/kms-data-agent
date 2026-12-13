@@ -1,0 +1,222 @@
+﻿/* 规格审查沿用公共顶栏颜色，评审内容保持连续工作区。 */
+.review-app {
+	margin: 0;
+	color: var(--pcb-ink);
+	background: #f8f6ff;
+	font: 14px / 1.5 var(--pcb-font-sans);
+}
+.review-app *,
+.review-app *::before,
+.review-app *::after {
+	box-sizing: border-box;
+}
+.review-app #review-app {
+	min-height: var(--pcb-workspace-height);
+	display: flex;
+	flex-direction: column;
+}
+.review-titlebar,
+.review-subbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding-inline: clamp(20px, 4vw, 58px);
+	border-bottom: 1px solid var(--pcb-line);
+	background: white;
+}
+.review-titlebar {
+	min-height: 82px;
+	padding-block: 14px;
+}
+.review-titlebar h1 {
+	margin: 0;
+	font-size: 24px;
+	line-height: 1.25;
+	letter-spacing: -0.03em;
+}
+.review-title,
+.review-actions,
+.review-task-id {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+}
+.review-title .ant-btn {
+	padding-inline: 0;
+}
+.review-title span[aria-hidden] {
+	color: var(--pcb-muted);
+}
+.review-actions > .ant-input-affix-wrapper {
+	width: min(23vw, 275px);
+}
+.review-actions [role="status"]:empty {
+	display: none;
+}
+.review-actions [role="status"] {
+	color: var(--pcb-muted);
+	font-size: 13px;
+	white-space: nowrap;
+}
+.review-subbar {
+	min-height: 49px;
+}
+.review-subbar nav {
+	display: flex;
+	align-self: stretch;
+	gap: 18px;
+	overflow-x: auto;
+}
+.review-subbar nav button,
+.review-text-link {
+	color: var(--pcb-ink);
+	border: 0;
+	background: none;
+	font: inherit;
+	cursor: pointer;
+}
+.review-subbar nav button {
+	border-bottom: 2px solid transparent;
+	padding: 0 5px;
+	white-space: nowrap;
+}
+.review-subbar nav button[aria-current] {
+	color: var(--pcb-action);
+	font-weight: 700;
+	border-color: var(--pcb-action);
+}
+.review-text-link {
+	color: var(--pcb-action);
+	font-weight: 700;
+	text-align: left;
+	padding: 0;
+}
+.review-text-link:hover {
+	text-decoration: underline;
+}
+.review-task-id {
+	color: var(--pcb-muted);
+	overflow-wrap: anywhere;
+}
+.review-task-id strong {
+	color: var(--pcb-ink);
+}
+.review-canvas {
+	flex: 1;
+	padding: 28px clamp(20px, 4vw, 58px) 52px;
+	background:
+		radial-gradient(circle, rgba(164, 149, 230, 0.32) 1px, transparent 1px) 0 0 / 16px 16px,
+		#f8f6ff;
+}
+.review-canvas > .ant-alert {
+	margin-bottom: 16px;
+}
+.review-sheet {
+	border: 1px solid #ded5f5;
+	border-radius: 14px;
+	background: white;
+}
+.review-queue {
+	overflow: hidden;
+}
+.review-sheet-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 14px 20px;
+	border-bottom: 1px solid var(--pcb-line);
+}
+.review-sheet-toolbar .ant-select {
+	min-width: 132px;
+}
+.review-app .ant-table {
+	color: var(--pcb-ink);
+}
+.review-app .ant-table-thead > tr > th {
+	background: #f5f1ff;
+	color: var(--pcb-muted);
+}
+.review-app .ant-table-tbody > tr > td {
+	border-color: var(--pcb-line);
+}
+.review-load {
+	padding: 28px;
+	text-align: center;
+}
+.review-intake,
+.review-clause-list {
+	padding: 22px;
+}
+.review-intake,
+.review-clause-row {
+	display: grid;
+	gap: 14px;
+}
+.review-intake {
+	grid-template-columns: 2fr 1fr 1fr;
+}
+.review-clause-row {
+	grid-template-columns: 1fr minmax(150px, 2fr) 1.1fr auto;
+	align-items: end;
+	padding-bottom: 16px;
+	margin-bottom: 16px;
+	border-bottom: 1px solid var(--pcb-line);
+}
+.review-intake label,
+.review-clause-row label {
+	display: grid;
+	gap: 7px;
+	min-width: 0;
+	font-weight: 600;
+}
+@media (max-width: 760px) {
+	body.review-app .pcb-module-bar {
+		padding-inline: 14px;
+	}
+	.review-titlebar,
+	.review-subbar {
+		padding-inline: 14px;
+		align-items: flex-start;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.review-titlebar h1 {
+		font-size: 20px;
+	}
+	.review-title {
+		gap: 6px;
+		flex-wrap: wrap;
+	}
+	.review-title .ant-tag {
+		margin: 0;
+	}
+	.review-titlebar .review-actions {
+		flex-wrap: wrap;
+		width: 100%;
+		gap: 8px;
+	}
+	.review-actions > .ant-input-affix-wrapper {
+		flex: 1;
+	}
+	.review-task-id {
+		order: -1;
+		padding-top: 8px;
+	}
+	.review-subbar nav {
+		min-height: 40px;
+		gap: 12px;
+	}
+	.review-canvas {
+		padding: 16px 12px 34px;
+	}
+	.review-intake,
+	.review-clause-row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.review-clause-row > button {
+		justify-self: start;
+	}
+}
+

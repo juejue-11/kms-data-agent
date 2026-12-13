@@ -11,21 +11,19 @@
 			this.collapseButton = document.getElementById("sidebar-collapse-btn");
 			this.expandButton = document.getElementById("sidebar-expand-btn");
 			this.backdrop = document.getElementById("sidebar-backdrop");
-			this.narrowScreen = global.matchMedia("(max-width: 760px)");
 			this.openMenu = null;
 			this.list.addEventListener("scroll", () => this.closeMenu());
-			this.collapsed = this.narrowScreen.matches;
+			this.collapsed = true;
 			this.collapseButton.addEventListener("click", () => this.setCollapsed(!this.collapsed));
 			this.expandButton.addEventListener("click", () => this.setCollapsed(false));
 			this.backdrop.addEventListener("click", () => this.setCollapsed(true));
-			this.narrowScreen.addEventListener("change", (event) => this.setCollapsed(event.matches));
 			document.addEventListener("pointerdown", (event) => {
 				if (this.openMenu && !this.openMenu.container.contains(event.target)) this.closeMenu();
 			});
 			document.addEventListener("keydown", (event) => {
 				if (event.key !== "Escape") return;
 				if (this.openMenu) this.closeMenu(true);
-				else if (this.narrowScreen.matches && !this.collapsed) this.setCollapsed(true);
+				else if (!this.collapsed) this.setCollapsed(true);
 			});
 			this.setCollapsed(this.collapsed, false);
 		}
@@ -35,14 +33,14 @@
 			this.collapsed = collapsed;
 			this.closeMenu();
 			this.shell.classList.toggle("sidebar-collapsed", collapsed);
-			this.shell.classList.toggle("sidebar-open", this.narrowScreen.matches && !collapsed);
+			this.shell.classList.toggle("sidebar-open", !collapsed);
 			this.expandButton.hidden = !collapsed;
-			this.backdrop.hidden = !this.narrowScreen.matches || collapsed;
-			// 小屏关闭时隐藏导航焦点，打开时让背景工作区退出键盘导航。
-			this.sidebar.inert = this.narrowScreen.matches && collapsed;
-			this.main.inert = this.narrowScreen.matches && !collapsed;
+			this.backdrop.hidden = collapsed;
+			// 抽屉关闭时隐藏导航焦点，打开时让背景工作区退出键盘导航。
+			this.sidebar.inert = collapsed;
+			this.main.inert = !collapsed;
 			this.collapseButton.setAttribute("aria-expanded", String(!collapsed));
-			const sidebarAction = collapsed ? "展开会话导航" : this.narrowScreen.matches ? "收起会话导航" : "折叠会话导航";
+			const sidebarAction = collapsed ? "展开会话导航" : "收起会话导航";
 			this.collapseButton.setAttribute("aria-label", sidebarAction);
 			this.collapseButton.title = sidebarAction;
 			this.expandButton.setAttribute("aria-expanded", String(!collapsed));
@@ -148,7 +146,7 @@
 			select.appendChild(meta);
 			select.addEventListener("click", () => {
 				this.closeMenu();
-				if (this.narrowScreen.matches) this.setCollapsed(true);
+				this.setCollapsed(true);
 				this.handlers.onSelect(session.sessionId);
 			});
 			item.appendChild(select);

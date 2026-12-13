@@ -169,9 +169,25 @@ function updateComposerPlaceholder() {
 	userInput.placeholder = state.caseId ? "查询本批记录，或询问证据和下一步验证…" : "描述你遇到的 PCB 异常现象…";
 }
 
+// 顶栏与输入区共用同一会话的能力状态，切换时保留草稿和历史消息。
+function syncReviewMode(selected) {
+	const url = new URL(location.href);
+	if (selected) url.searchParams.set("mode", "review");
+	else url.searchParams.delete("mode");
+	if (url.href !== location.href) history.replaceState(null, "", url);
+
+	window.PcbModuleNavigation?.syncLocation();
+	userInput.setAttribute("aria-label", selected ? "客户规格要求" : "描述 PCB 异常现象");
+	if (chatBox.querySelector(".welcome")) {
+		workspace.hideWelcome();
+		addWelcome();
+	}
+}
+
 function renderCapabilitySelection() {
 	const capability = currentCapability();
 	const selected = capability === STANDARD_COMPARISON_CAPABILITY;
+	syncReviewMode(selected);
 	if (selectedCapability) selectedCapability.hidden = !selected;
 	if (selectedCapabilityLabel && selected) selectedCapabilityLabel.textContent = "标准比对";
 	if (capabilitySelector) {
@@ -436,7 +452,8 @@ function updateChatBottomPadding() {
 }
 
 function addWelcome() {
-	workspace.showWelcome(state.caseId ? "case-welcome-template" : "welcome-template");
+	const template = state.caseId ? "case-welcome-template" : "welcome-template";
+	workspace.showWelcome(currentCapability() === STANDARD_COMPARISON_CAPABILITY ? "review-welcome-template" : template);
 }
 
 function messageContent(message) {
@@ -1680,8 +1697,8 @@ async function deleteSession(sessionId) {
 }
 
 newSessionBtn.addEventListener("click", () => {
-	if (workspace.narrowScreen.matches) workspace.setCollapsed(true);
-	state.capabilities.set("new", null);
+	workspace.setCollapsed(true);
+	state.capabilities.set("new", currentCapability());
 	renderCapabilitySelection();
 	void createSession().catch((error) => {
 		setConnection(false, error.message);
@@ -1864,4 +1881,36 @@ window.PcbClientController = Object.freeze({
 
 addWelcome();
 updateFollowState();
-void refreshSessions({ requestedCaseId: launchCaseId });
+// 兼容旧的比对链接，在会话恢复后应用指定能力。
+const initialReview = launchParams.get("mode") === "review";
+import("/cases/graph.js")
+	.then(({ mountChatActions }) => {
+		mountChatActions(document.getElementById("chat-actions"), () => newSessionBtn.click());
+	})
+	.catch(() => {
+		// 组件加载失败时仍可从会话抽屉创建对话。
+		document.getElementById("chat-actions").replaceChildren(newSessionBtn);
+	});
+let initialMode = initialReview;
+let restoringSession = true;
+function chooseMode(review) {
+	if (restoringSession) initialMode = review;
+	if (!workspace.collapsed) workspace.setCollapsed(true);
+	setCapabilityForCurrent(review ? STANDARD_COMPARISON_CAPABILITY : null);
+	userInput.focus();
+}
+for (const link of document.querySelectorAll("[data-pcb-module=chat]")) {
+	link.addEventListener("click", (event) => {
+		if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		event.preventDefault();
+		const url = new URL(location.href);
+		url.searchParams.delete("mode");
+		if (url.href !== location.href) history.pushState(null, "", url);
+		chooseMode(false);
+	});
+}
+window.addEventListener("popstate", () => chooseMode(new URLSearchParams(location.search).get("mode") === "review"));
+void refreshSessions({ requestedCaseId: launchCaseId }).then(() => {
+	restoringSession = false;
+	setCapabilityForCurrent(initialMode ? STANDARD_COMPARISON_CAPABILITY : null);
+});
