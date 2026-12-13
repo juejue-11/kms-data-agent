@@ -337,3 +337,22 @@ body.cases-app .pcb-module-bar { height: var(--pcb-module-height); gap: 14px; }
  .pcb-module-mark { width: 26px; height: 26px; }
  body .pcb-module-nav a, body.cases-app .pcb-module-nav a { padding-inline: 5px; font-size: 13px; }
 }
+
+/* 空表仅显示下一步所需的入口，有任务时恢复列名。 */
+.review-sheet .ant-table:has(.ant-table-placeholder) .ant-table-thead { display: none; }
+
+/* 辅助指标移到标题旁，保留原始统计口径。 */
+.global-heading :is(.query-v2-heading-copy, .report-center-heading-copy) {
+ display: flex; align-items: center; gap: 12px;
+}
+.global-heading .metric-trigger {
+ display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px;
+ border: 0; background: transparent; color: var(--pcb-muted); font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.global-heading .metric-trigger:is(:hover,:focus-visible) { color: var(--pcb-action); background: var(--pcb-hover); }
+.metric-trigger svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#workspace-metrics {
+ margin: 0; inset: calc(var(--pcb-module-height) + 56px) auto auto var(--pcb-page-gutter);
+ padding: 14px; border: 1px solid var(--pcb-line); border-radius: 8px; background: white; box-shadow: 0 6px 20px #211c351a;
+}
+#workspace-metrics > div { display: grid; grid-template-columns: repeat(2,auto); gap: 10px; padding: 0; margin: 0; }

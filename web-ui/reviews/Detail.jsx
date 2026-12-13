@@ -1,5 +1,5 @@
 import React from "react";
-import { Button, ConfigProvider, Input, Select, Tag } from "antd";
+import { Button, Input, Select, Tag } from "antd";
 
 const DECISION_LABELS = {
 	pending: "待核对",
@@ -42,7 +42,7 @@ function ClauseRail({ clauses, selectedId, onSelect }) {
 							onClick={() => onSelect(clause.id)}
 						>
 							<span>{text(clause.item) || "未命名条款"}</span>
-							<em>{decisionLabel(clause.decision)}</em>
+							<em className={"is-" + (clause.decision || "pending")}>{decisionLabel(clause.decision)}</em>
 						</button>
 					))}
 				</div>
@@ -113,12 +113,13 @@ function CompareView({ task, onChange }) {
 					</div>
 				</div>
 				<div className="mk-review-source-row">
-					<span>{text(selected.source) || "资料待补"}</span>
+					<span className="mk-review-source-label">依据来源</span>
+					<strong>{text(selected.source) || "资料待补"}</strong>
 					{selected.decision === "missing" && <Tag color="gold">受控原件待提供</Tag>}
 				</div>
 				<div className="mk-review-conclusion-row">
 					<div>
-						<span className="mk-review-field-label">差异结论</span>
+						<span className="mk-review-field-label">复核结论</span>
 						<DecisionPicker value={selected.decision || "pending"} onChange={(decision) => patchClause({ decision })} />
 					</div>
 					<div className="mk-review-note-field">
@@ -136,28 +137,33 @@ function CompareView({ task, onChange }) {
 	);
 }
 
-function ProcessNodes({ controls, selectedIndex, onSelect }) {
+function ProcessNodes({ controls, selectedIndex, onSelect, onAdd }) {
 	return (
-		<div className="mk-review-process-flow" role="list" aria-label="工序流程">
+		<div className="mk-review-process-flow" aria-label="工序流程">
+			<div className="mk-review-process-toolbar">
+				<div>
+					<strong>工序</strong>
+					<span>{controls.length} 项</span>
+				</div>
+				<Button size="small" onClick={onAdd}>
+					新增工序
+				</Button>
+			</div>
 			{controls.length ? (
-				controls.map((control, index) => (
-					<React.Fragment key={index}>
-						{index > 0 && (
-							<span className="mk-review-process-arrow" aria-hidden="true">
-								→
-							</span>
-						)}
+				<div className="mk-review-process-list" role="list">
+					{controls.map((control, index) => (
 						<button
 							className={"mk-review-process-node" + (selectedIndex === index ? " is-active" : "")}
+							key={index}
 							type="button"
 							onClick={() => onSelect(index)}
 						>
 							{text(control.process) || "未填写工序"}
 						</button>
-					</React.Fragment>
-				))
+					))}
+				</div>
 			) : (
-				<span className="mk-review-process-empty">暂无工序</span>
+				<span className="mk-review-process-empty">尚未建立工序</span>
 			)}
 		</div>
 	);
@@ -169,29 +175,7 @@ function ControlEditor({ control, clauses, onPatch, onDelete }) {
 	return (
 		<article className="mk-review-control-editor">
 			<div className="mk-review-control-editor-heading">
-				<Select
-					aria-label="关联条款"
-					value={control.clauseId || undefined}
-					placeholder="关联条款"
-					options={clauses.map((clause) => ({ value: clause.id, label: text(clause.item) || "未命名条款" }))}
-					onChange={(value) => patch("clauseId", value)}
-				/>
-				<Button danger type="text" onClick={onDelete}>
-					删除
-				</Button>
-			</div>
-			<div className="mk-review-control-linked-clause">
-				<div>
-					<span>客户摘录</span>
-					<strong>{text(linkedClause?.customer) || "待补客户要求"}</strong>
-				</div>
-				<div>
-					<span>条款来源</span>
-					<strong>{text(linkedClause?.source) || "资料待补"}</strong>
-				</div>
-			</div>
-			<div className="mk-review-control-grid">
-				<label>
+				<label className="mk-review-control-field mk-review-control-process-field">
 					<span>工序</span>
 					<Input
 						value={text(control.process)}
@@ -199,6 +183,25 @@ function ControlEditor({ control, clauses, onPatch, onDelete }) {
 						onChange={(event) => patch("process", event.target.value)}
 					/>
 				</label>
+				<label className="mk-review-control-field">
+					<span>依据条款</span>
+					<Select
+						aria-label="关联条款"
+						value={control.clauseId || undefined}
+						placeholder="选择条款"
+						options={clauses.map((clause) => ({ value: clause.id, label: text(clause.item) || "未命名条款" }))}
+						onChange={(value) => patch("clauseId", value)}
+					/>
+				</label>
+				<Button danger type="text" onClick={onDelete}>
+					删除
+				</Button>
+			</div>
+			<div className="mk-review-control-source">
+				<span>来源</span>
+				<strong>{text(linkedClause?.source) || "资料待补"}</strong>
+			</div>
+			<div className="mk-review-control-grid">
 				<label>
 					<span>检验方法</span>
 					<Input
@@ -263,6 +266,7 @@ function ControlsView({ task, onChange }) {
 		setSelectedIndex(Math.max(index - 1, 0));
 	};
 	const addControl = (process = "") => {
+		if (!clauses.length) return;
 		const control = {
 			clauseId: clauses[0].id,
 			process,
@@ -279,16 +283,7 @@ function ControlsView({ task, onChange }) {
 	const selectedControl = controls[selectedIndex];
 	return (
 		<section className="mk-review-controls-panel" aria-label="工序检验控制清单">
-			<ProcessNodes controls={controls} selectedIndex={selectedIndex} onSelect={setSelectedIndex} />
-			<div className="mk-review-control-summary">
-				<div>
-					<h2>{text(selectedControl?.process) || "工序检查项"}</h2>
-					{!selectedControl && <Tag color="gold">待填写</Tag>}
-				</div>
-				<Button type="primary" onClick={() => addControl()}>
-					新增工序
-				</Button>
-			</div>
+			<ProcessNodes controls={controls} selectedIndex={selectedIndex} onSelect={setSelectedIndex} onAdd={() => addControl()} />
 			<div className="mk-review-control-list">
 				{selectedControl ? (
 					<ControlEditor
@@ -305,23 +300,9 @@ function ControlsView({ task, onChange }) {
 
 export function Detail({ task = {}, step = "compare", onChange }) {
 	return (
-		<ConfigProvider
-			theme={{
-				token: {
-					colorPrimary: "#6750cc",
-					borderRadius: 8,
-					fontFamily: 'Inter, "PingFang SC", "Microsoft YaHei", sans-serif',
-				},
-			}}
-		>
-			<div className="mk-review-detail">
-				{step === "controls" ? (
-					<ControlsView task={task} onChange={onChange} />
-				) : (
-					<CompareView task={task} onChange={onChange} />
-				)}
-			</div>
-		</ConfigProvider>
+		<div className="mk-review-detail">
+			{step === "controls" ? <ControlsView task={task} onChange={onChange} /> : <CompareView task={task} onChange={onChange} />}
+		</div>
 	);
 }
 

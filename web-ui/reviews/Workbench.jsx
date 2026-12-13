@@ -19,6 +19,29 @@ function stage(task) {
 	return "compare";
 }
 
+// 列表中的待处理状态只从已保存条款计算，避免用静态指标代替实际审查风险。
+function reviewRisk(task) {
+	const clauses = Array.isArray(task.clauses) ? task.clauses : [];
+	if (!clauses.length) return { label: "待录入", detail: "暂无条款", color: "default" };
+	const counts = clauses.reduce(
+		(result, clause) => {
+			if (clause.decision === "pending") result.pending += 1;
+			if (clause.decision === "missing" || !clause.customer) result.missing += 1;
+			if (clause.decision === "difference") result.difference += 1;
+			return result;
+		},
+		{ pending: 0, missing: 0, difference: 0 },
+	);
+	const detail = [
+		counts.difference ? "有差异 " + counts.difference : "",
+		counts.missing ? "待补 " + counts.missing : "",
+		counts.pending ? "待核对 " + counts.pending : "",
+	].filter(Boolean);
+	return detail.length
+		? { label: "需处理", detail: detail.join(" · "), color: counts.difference ? "red" : "gold" }
+		: { label: "已核对", detail: clauses.length + " 条款已核对", color: "green" };
+}
+
 function loadRoute() {
 	const params = new URLSearchParams(location.search);
 	return { id: params.get("task"), step: params.get("step") };
@@ -197,7 +220,25 @@ function Clauses({ task, onChange }) {
 	}
 	return (
 		<section className="review-sheet review-clause-list" aria-label="录入条款">
-			<ComparisonImport task={task} onChange={onChange} />
+			<div className="review-clause-toolbar">
+				<strong>{task.clauses.length ? task.clauses.length + " 条款" : "条款识别"}</strong>
+				<div className="review-clause-actions">
+					<ComparisonImport task={task} onChange={onChange} />
+					<Button
+						onClick={() =>
+							onChange({
+								...task,
+								clauses: [
+									...task.clauses,
+									{ id: newClauseId(), item: "", customer: "", reference: "", source: "", decision: "pending", note: "" },
+								],
+							})
+						}
+					>
+						添加条款
+					</Button>
+				</div>
+			</div>
 			{task.clauses.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无条款" />}
 			{task.clauses.map((clause, i) => (
 				<div className="review-clause-row" key={clause.id}>
@@ -234,20 +275,6 @@ function Clauses({ task, onChange }) {
 					</Button>
 				</div>
 			))}
-			<Button
-				type="dashed"
-				onClick={() =>
-					onChange({
-						...task,
-						clauses: [
-							...task.clauses,
-							{ id: newClauseId(), item: "", customer: "", reference: "", source: "", decision: "pending", note: "" },
-						],
-					})
-				}
-			>
-				＋ 添加条款
-			</Button>
 		</section>
 	);
 }
@@ -322,26 +349,39 @@ function TaskList({ tasks, onOpen, onNew }) {
 			title: "项目",
 			dataIndex: "title",
 			render: (value, task) => (
-				<button className="review-text-link" onClick={() => onOpen(task, stage(task))}>
-					{value}
-				</button>
+				<div className="review-task-name">
+					<button className="review-text-link" onClick={() => onOpen(task, stage(task))}>
+						{value}
+					</button>
+					{task.part && <span>{task.part}</span>}
+				</div>
 			),
 		},
-		{ title: "料号", dataIndex: "part", render: (value) => value || "—" },
-		{ title: "客户版次", dataIndex: "customerRevision", render: (value) => value || "—" },
 		{
 			title: "当前阶段",
 			render: (_, task) => (
-				<Tag color={stage(task) === "intake" ? "default" : stage(task) === "compare" ? "gold" : "purple"}>
+				<Tag color={stage(task) === "intake" ? "default" : stage(task) === "compare" ? "gold" : "blue"}>
 					{stages[stage(task)]}
 				</Tag>
 			),
 		},
 		{
+			title: "待处理",
+			render: (_, task) => {
+				const risk = reviewRisk(task);
+				return (
+					<div className="review-task-risk">
+						<Tag color={risk.color}>{risk.label}</Tag>
+						<span>{risk.detail}</span>
+					</div>
+				);
+			},
+		},
+		{
 			title: "下一步",
 			render: (_, task) => (
-				<Button type="link" onClick={() => onOpen(task, stage(task))}>
-					{{ intake: "录入资料", compare: "核对条款", controls: "查看工序清单" }[stage(task)]} ›
+				<Button className="review-next-link" type="link" onClick={() => onOpen(task, stage(task))}>
+					{{ intake: "录入资料", compare: "核对条款", controls: "查看工序清单" }[stage(task)]}
 				</Button>
 			),
 		},
@@ -551,6 +591,11 @@ function Workbench() {
 									]
 								}
 							</h1>
+							{step !== "intake" && (
+								<span className="review-context">
+									{[draft.title, draft.part, draft.customerRevision].filter(Boolean).join(" · ")}
+								</span>
+							)}
 							{step === "controls" && <Tag color="gold">草稿</Tag>}
 						</div>
 						<div className="review-actions">
@@ -581,10 +626,6 @@ function Workbench() {
 								</button>
 							))}
 						</nav>
-						<div className="review-task-id">
-							<strong>{draft.title}</strong>
-							{[draft.part, draft.customerRevision].filter(Boolean).join(" / ")}
-						</div>
 					</div>
 					<div className="review-canvas">
 						{error && <Alert type="error" showIcon title={error} />}

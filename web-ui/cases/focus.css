@@ -1,0 +1,45 @@
+/* 主画布优先，次要信息通过标题旁的入口按需查看。 */
+#case-app :is(.report-center, .query-v2) { grid-template-rows: auto auto minmax(0, 1fr); }
+#case-app .report-center-canvas .report-paper { max-width: 940px; }
+#case-app .report-center-main { gap: 4px; }
+#case-app .report-center-canvas { border: 0; border-radius: 0; padding: 12px; }
+.desk-tools, .desk-actions, .desk-tool { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.desk-actions { margin-left: auto; }
+.desk-tool, .file-info summary { cursor: pointer; color: var(--pcb-muted); font: inherit; font-size: 13px; padding: 7px 9px; background: transparent; border: 0; }
+.desk-tool:hover, .desk-tool:focus-visible, .file-info summary:hover { color: var(--pcb-action); background: var(--pcb-hover); }
+.desk-tool.needs-check { color: #a3490d; }
+.desk-menu { width: min(340px, 90vw); padding: 14px; border: 1px solid var(--pcb-line); border-radius: 8px; box-shadow: 0 8px 28px #211c3520; max-height: 65dvh; overflow: auto; font-size: 13px; color: var(--pcb-ink); }
+/* 优先贴着触发按钮展开，旧浏览器沿用原生居中定位。 */
+@supports (top: anchor(bottom)) {
+ .desk-menu { margin: 4px 0; inset: auto; top: anchor(bottom); left: anchor(left); position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
+}
+.desk-menu .report-version-list { max-height: none; }
+.desk-menu .report-switch-row { margin: 12px 0; }
+.desk-menu .report-check-list { color: #a3490d; }
+#work-progress:has(.closure-stage-track) { width: min(720px,90vw); }
+#formats { width: fit-content; }
+.file-info { padding: 8px; color: var(--pcb-muted); font-size: 12px; overflow-wrap: anywhere; }
+#case-app .query-v2-toolbar { display: flex; flex-wrap: wrap; }
+#case-app .case-table-section, #case-app .knowledge-section { box-shadow: none; }
+#case-app .knowledge-section .case-list-head { justify-content: flex-end; }
+@media (min-width: 761px) {
+ #case-app .analysis-workbench { grid-template-columns: minmax(0, 1fr) minmax(260px, 28%); }
+ #case-app :is(.evidence-workbench, .query-v2-workbench) { grid-template-columns: minmax(220px, 24%) minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+ #case-app :is(.evidence-workbench, .analysis-workbench, .query-v2-workbench) { grid-template-columns: minmax(0,1fr); }
+ #case-app .query-v2 { overflow-y: auto; grid-template-rows: auto auto auto; }
+ #case-app .query-v2-workbench { overflow: visible; }
+ .desk-tools, .desk-actions { gap: 2px; }
+ .desk-tool { font-size: 12px; padding: 5px; }
+}
+
+/* 收起时隔离旧面板的布局规则。 */
+#case-app .desk-menu:not(:popover-open) { display: none; }
+#case-app .dashboard-columns { grid-template-columns: minmax(0,1fr); }
+#case-app #queue-due .dashboard-rail { display: block; position: static; }
+#case-app #queue-due .rail-panel { border: 0; padding: 0; }
+/* 窄屏不跟随按钮横向偏移，避免浮层越过屏幕边缘。 */
+@media (max-width: 760px) {
+ #case-app .desk-menu { inset: 0; margin: auto; max-width: calc(100vw - 32px); }
+}

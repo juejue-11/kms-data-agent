@@ -2,7 +2,7 @@
 .review-app {
 	margin: 0;
 	color: var(--pcb-ink);
-	background: #f8f6ff;
+	background: #f4f6f8;
 	font: 14px / 1.5 var(--pcb-font-sans);
 }
 .review-app *,
@@ -26,7 +26,7 @@
 	background: white;
 }
 .review-titlebar {
-	min-height: 82px;
+	min-height: 72px;
 	padding-block: 14px;
 }
 .review-titlebar h1 {
@@ -37,7 +37,7 @@
 }
 .review-title,
 .review-actions,
-.review-task-id {
+.review-context {
 	display: flex;
 	align-items: center;
 	gap: 12px;
@@ -48,6 +48,14 @@
 }
 .review-title span[aria-hidden] {
 	color: var(--pcb-muted);
+}
+.review-context {
+	max-width: min(42vw, 520px);
+	color: var(--pcb-muted);
+	font-size: 13px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .review-actions > .ant-input-affix-wrapper {
 	width: min(23vw, 275px);
@@ -61,7 +69,8 @@
 	white-space: nowrap;
 }
 .review-subbar {
-	min-height: 49px;
+	min-height: 46px;
+	justify-content: flex-start;
 }
 .review-subbar nav {
 	display: flex;
@@ -96,26 +105,17 @@
 .review-text-link:hover {
 	text-decoration: underline;
 }
-.review-task-id {
-	color: var(--pcb-muted);
-	overflow-wrap: anywhere;
-}
-.review-task-id strong {
-	color: var(--pcb-ink);
-}
 .review-canvas {
 	flex: 1;
-	padding: 28px clamp(20px, 4vw, 58px) 52px;
-	background:
-		radial-gradient(circle, rgba(164, 149, 230, 0.32) 1px, transparent 1px) 0 0 / 16px 16px,
-		#f8f6ff;
+	padding: 22px clamp(20px, 4vw, 58px) 44px;
+	background: #f4f6f8;
 }
 .review-canvas > .ant-alert {
 	margin-bottom: 16px;
 }
 .review-sheet {
-	border: 1px solid #ded5f5;
-	border-radius: 14px;
+	border: 1px solid #d9e1e8;
+	border-radius: 6px;
 	background: white;
 }
 .review-queue {
@@ -135,7 +135,7 @@
 	color: var(--pcb-ink);
 }
 .review-app .ant-table-thead > tr > th {
-	background: #f5f1ff;
+	background: #f7f9fb;
 	color: var(--pcb-muted);
 }
 .review-app .ant-table-tbody > tr > td {
@@ -148,6 +148,45 @@
 .review-intake,
 .review-clause-list {
 	padding: 22px;
+}
+.review-clause-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	margin: -22px -22px 18px;
+	padding: 12px 16px;
+	border-bottom: 1px solid var(--pcb-line);
+}
+.review-clause-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.review-task-name {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+}
+.review-task-name > span {
+	color: var(--pcb-muted);
+	font-size: 12px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.review-task-risk {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.review-task-risk > span {
+	color: var(--pcb-muted);
+	font-size: 12px;
+}
+.review-next-link {
+	padding-inline: 0 !important;
 }
 .review-intake,
 .review-clause-row {
@@ -189,6 +228,9 @@
 		gap: 6px;
 		flex-wrap: wrap;
 	}
+	.review-context {
+		max-width: 100%;
+	}
 	.review-title .ant-tag {
 		margin: 0;
 	}
@@ -200,10 +242,6 @@
 	.review-actions > .ant-input-affix-wrapper {
 		flex: 1;
 	}
-	.review-task-id {
-		order: -1;
-		padding-top: 8px;
-	}
 	.review-subbar nav {
 		min-height: 40px;
 		gap: 12px;
@@ -214,6 +252,15 @@
 	.review-intake,
 	.review-clause-row {
 		grid-template-columns: minmax(0, 1fr);
+	}
+	.review-clause-toolbar {
+		align-items: flex-start;
+		flex-direction: column;
+		margin: -22px -22px 18px;
+	}
+	.review-clause-actions {
+		width: 100%;
+		flex-wrap: wrap;
 	}
 	.review-clause-row > button {
 		justify-self: start;

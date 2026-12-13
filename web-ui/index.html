@@ -107,14 +107,13 @@
                     <div class="composer-toolbar">
                         <div class="composer-toolbar-left">
                             <!-- 对话接口只接收文本，报告与图片上传走客诉工作台的资料与证据入口。 -->
-                            <a id="upload-evidence-link" class="composer-tool" href="/cases?view=evidence" title="前往客诉工作台 · 资料与证据上传报告或图片">
+                            <!-- 次要操作以已有图标为主，名称通过 aria-label 和 title 保留。 -->
+                            <a id="upload-evidence-link" class="composer-tool" href="/cases?view=evidence" aria-label="上传资料或证据" title="上传资料或证据">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-upload"/></svg>
-                                <span>上传</span>
                             </a>
                             <div class="composer-tool-wrap capability-tool-wrap">
-                                <button id="capability-selector" class="composer-tool" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="capability-menu" aria-pressed="false" title="选择本轮能力">
+                                <button id="capability-selector" class="composer-tool" type="button" aria-label="选择能力" aria-haspopup="menu" aria-expanded="false" aria-controls="capability-menu" aria-pressed="false" title="选择能力">
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-document"/></svg>
-                                    <span>能力</span>
                                 </button>
                                 <div id="capability-menu" class="capability-menu" role="menu" aria-label="选择本轮能力" hidden>
                                     <div class="capability-menu-heading">本轮能力</div>
@@ -135,9 +134,8 @@
                                 </button>
                             </div>
                             <div class="composer-tool-wrap">
-                                <button id="process-selector" class="composer-tool" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="process-menu" title="选择发生工序，写入本轮描述">
+                                <button id="process-selector" class="composer-tool" type="button" aria-label="选择工序" aria-haspopup="menu" aria-expanded="false" aria-controls="process-menu" title="选择工序">
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-factory"/></svg>
-                                    <span>工序</span>
                                 </button>
                             </div>
                             <div id="usage-status" class="composer-usage" data-state="idle" role="status" aria-live="polite">
@@ -161,7 +159,6 @@
                             </div>
                         </div>
                         <div class="composer-toolbar-right">
-                            <span class="composer-hint">Enter 发送，Shift + Enter 换行</span>
                             <div class="composer-actions">
                                 <!-- 停止仍通过当前请求 ID 定位，避免影响其他会话。 -->
                                 <button id="stop-btn" class="stop-btn" type="button" hidden>停止生成</button>
@@ -194,22 +191,21 @@
                 <div class="welcome-copy">
                     <h1 id="welcome-heading">分析 PCB 质量异常</h1>
                 </div>
-                <img class="welcome-illustration" src="/assets/pcb-inspection.svg" width="360" height="204" alt="">
             </div>
             <div class="suggestions">
                 <h2 id="welcome-questions">常用提问</h2>
                 <div class="suggestion-grid">
                     <button class="suggestion-card" type="button" data-question="如何判定焊盘绿油残留？请列出适用条件和判定依据。">
-                        <svg aria-hidden="true"><use href="#inspection-pad"/></svg>核对焊盘绿油判定标准
+                        <svg aria-hidden="true"><use href="#inspection-pad"/></svg>焊盘绿油判定
                     </button>
                     <button class="suggestion-card" type="button" data-question="遇到线路开路或短路时，应该优先排查哪些原因？请给出验证方法。">
-                        <svg aria-hidden="true"><use href="#inspection-circuit"/></svg>排查线路开路或短路
+                        <svg aria-hidden="true"><use href="#inspection-circuit"/></svg>线路开短路
                     </button>
                     <button class="suggestion-card" type="button" data-question="PCB 出现孔铜偏薄或无铜时，如何区分可能的发生原因？">
-                        <svg aria-hidden="true"><use href="#inspection-hole"/></svg>分析孔铜异常
+                        <svg aria-hidden="true"><use href="#inspection-hole"/></svg>孔铜异常
                     </button>
                     <button class="suggestion-card" type="button" data-question="PCB 分层或起泡时，如何区分材料、压合与热应力的影响？请列出所需证据。">
-                        <svg aria-hidden="true"><use href="#inspection-layers"/></svg>列出分层或起泡的验证项
+                        <svg aria-hidden="true"><use href="#inspection-layers"/></svg>分层与起泡
                     </button>
                 </div>
             </div>
@@ -232,19 +228,18 @@
                 <div class="welcome-copy">
                     <h1 id="case-welcome-heading">就此案件提问</h1>
                 </div>
-                <img class="welcome-illustration" src="/assets/pcb-inspection.svg" width="360" height="204" alt="">
             </div>
             <div class="suggestions">
                 <h2 id="case-welcome-questions">本案常用提问</h2>
                 <div class="suggestion-grid">
                     <button class="suggestion-card" type="button" data-question="查一下本案批次的生产记录，有哪些与当前缺陷相关？请注明来源和位置。">
-                        <svg aria-hidden="true"><use href="#icon-document"/></svg>查询本批生产记录
+                        <svg aria-hidden="true"><use href="#icon-document"/></svg>批次记录
                     </button>
                     <button class="suggestion-card" type="button" data-question="本案已确认的证据支持哪些判断？请注明来源。">
-                        <svg aria-hidden="true"><use href="#icon-shield"/></svg>梳理已确认的证据
+                        <svg aria-hidden="true"><use href="#icon-shield"/></svg>已确认证据
                     </button>
                     <button class="suggestion-card" type="button" data-question="要验证本案改善措施的效果，还缺什么记录？请按优先级给出验证步骤。">
-                        <svg aria-hidden="true"><use href="#icon-document"/></svg>列出效果验证缺口
+                        <svg aria-hidden="true"><use href="#icon-document"/></svg>验证缺口
                     </button>
                 </div>
             </div>
