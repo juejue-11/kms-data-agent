@@ -1,21 +1,12 @@
 // 客诉案件页面的纯渲染层。所有业务变化通过 data-action 和 data-form 交给控制器处理。
 
-const STAGES = [
-	["D1", "团队建立"],
-	["D2", "问题描述"],
-	["D3", "临时围堵"],
-	["D4", "根因分析"],
-	["D5", "纠正措施"],
-	["D6", "效果验证"],
-	["D7", "预防再发"],
-	["D8", "结案"],
-];
+import { isClosed, phaseIndex, phases, progressLabel, stageName } from "./workflow.js";
 
 const TAB_LABELS = {
 	overview: "总览",
-	evidence: "证据链",
+	evidence: "资料与证据",
 	analysis: "调查分析",
-	query: "数据查询",
+
 	actions: "措施与闭环",
 	reports: "报告",
 };
@@ -153,15 +144,21 @@ function tabNav(active) {
 }
 
 function stageStepper(current, closure = {}) {
-	const currentIndex = STAGES.findIndex(([key]) => key === current);
-	return `<div class="stage-pills" role="list" aria-label="8D 阶段">${STAGES.map(([key, label], index) => {
-		const state = index < currentIndex ? "complete" : index === currentIndex ? "current" : "upcoming";
-		const blocked =
-			(key === "D7" && closure.validation !== true) ||
-			(key === "D8" && !(closure.validation && closure.prevention && closure.reportIssued));
-		const title = blocked ? `${key} ${label} · 请先完成前置闭环检查` : `${key} ${label}`;
-		return `<button type="button" class="stage-pill stage-pill-${state}" data-action="set-stage" data-stage="${key}" title="${e(title)}" aria-label="${e(title)}"${blocked ? " disabled" : ""}><span class="stage-pill-code">${index < currentIndex ? icon("check", 10) : e(key)}</span>${index === currentIndex ? `<span class="stage-pill-label">${e(label)}</span>` : ""}</button>`;
-	}).join("")}</div>`;
+	const currentIndex = phaseIndex(current);
+	return `<div class="stage-pills" role="group" aria-label="案件阶段">${phases
+		.map(({ stages, label }, index) => {
+			// 当前组只读，避免重复点击把已有的验证记录从 D6 回退到 D5。
+			if (index === currentIndex)
+				return `<span class="stage-pill stage-pill-current" aria-current="step">${label}</span>`;
+			const state = index < currentIndex ? "complete" : "upcoming";
+			if (isClosed({ closure })) return `<span class="stage-pill stage-pill-${state}">${label}</span>`;
+			const check = stages.includes("D7") && !closure.validation;
+			const action = check
+				? 'data-action="open-closure-form" title="先确认改善效果"'
+				: `data-action="set-stage" data-stage="${stages[0]}"`;
+			return `<button type="button" class="stage-pill stage-pill-${state}" ${action}>${label}</button>`;
+		})
+		.join("")}</div>`;
 }
 
 function caseHeader(record, activeTab, state) {
@@ -198,18 +195,11 @@ function blockerInfo(record) {
 
 function blockerBar(record) {
 	const blocker = blockerInfo(record);
-	const stageLabel = `${record.stage || "D1"} ${stageNameOf(record.stage)}`;
-	if (!blocker)
-		return `<div class="case-blocker is-clear"><span class="blocker-icon">${icon("checkCircle", 16)}</span><p>当前无阻塞项<span class="blocker-stage">｜当前处于 ${e(stageLabel)}阶段</span></p></div>`;
+	if (!blocker || isClosed(record)) return "";
 	const actionHtml = blocker.tab
 		? `<button type="button" class="btn btn-primary blocker-action" data-action="change-tab" data-tab="${e(blocker.tab)}">${e(blocker.action)}${icon("arrow", 14)}</button>`
 		: `<button type="button" class="btn btn-primary blocker-action" data-action="open-case-form">${e(blocker.action)}${icon("arrow", 14)}</button>`;
-	return `<div class="case-blocker"><span class="blocker-icon">${icon("alert", 16)}</span><p>当前卡点：<strong>${e(blocker.label)}</strong><span class="blocker-stage">｜当前处于 ${e(stageLabel)}阶段</span></p>${actionHtml}</div>`;
-}
-
-// 与页头进度保持同一套阶段名称，避免总览和页签显示不一致。
-function stageNameOf(stage) {
-	return STAGES.find(([key]) => key === stage)?.[1] || "处理中";
+	return `<div class="case-blocker"><span class="blocker-icon">${icon("alert", 16)}</span><p>当前卡点：<strong>${e(blocker.label)}</strong></p>${actionHtml}</div>`;
 }
 
 function actionTone(status) {
@@ -233,76 +223,29 @@ function currentActionsCard(actions) {
 	}</section>`;
 }
 
-// 8D 折叠摘要只展开当前阶段，其他阶段压缩为单行，避免纵向滚动。
+// 每组只展示一次摘要，展开后查看原始调查记录。
 function stageAccordion(record) {
 	const notes = record.stageNotes || {};
 	const closure = record.closure || {};
-	const actions = record.actions || [];
-	const currentStage = record.stage || "D1";
-	const currentIndex = STAGES.findIndex(([key]) => key === currentStage);
-	const statusFor = (keys) => {
-		if (keys.includes(currentStage)) return "current";
-		const indexes = keys.map((key) => STAGES.findIndex(([stage]) => stage === key));
-		return indexes.every((index) => index < currentIndex) ? "complete" : "upcoming";
-	};
-	const following = actions.filter((item) => item.status !== "done");
+	const current = phaseIndex(record.stage || "D1");
 	const groups = [
-		{
-			keys: ["D1", "D2", "D3"],
-			label: "D1–D3 团队组建与围堵",
-			brief: `组长${record.owner || "待定"}；${notes.containment || notes.d1 || "围堵记录待补充"}`,
-			body: [notes.team, notes.containment, notes.riskScope].filter(Boolean).join("\n"),
-		},
-		{
-			keys: ["D4"],
-			label: "D4 根本原因",
-			brief: notes.occurrenceCause || notes.d4 || "根本原因待补充",
-			body: [
-				notes.d4,
-				notes.fiveWhyOccurrence && `发生 5Why：${notes.fiveWhyOccurrence}`,
-				notes.fiveWhyEscape && `流出 5Why：${notes.fiveWhyEscape}`,
-				notes.escapeCause,
-			]
-				.filter(Boolean)
-				.join("\n"),
-		},
-		{
-			keys: ["D5"],
-			label: "D5 纠正措施",
-			brief: notes.d5 || "纠正措施待补充",
-			body: notes.d5 || "",
-		},
-		{
-			keys: ["D6"],
-			label: "D6 效果验证",
-			brief: notes.d6 || "效果验证待补充",
-			body: [
-				notes.d6,
-				following.length
-					? `待跟进：${following.map((item) => `${item.title}（${item.owner || "未分配"}${item.due ? ` · ${item.due}` : ""}）`).join("；")}`
-					: "",
-			]
-				.filter(Boolean)
-				.join("\n"),
-		},
-		{
-			keys: ["D7", "D8"],
-			label: "D7–D8 预防再发与结案",
-			brief: `${notes.d7 || "预防再发记录待补充"}${closure.status === "closed" ? "；已结案" : "；尚未结案"}`,
-			body: [notes.d7, closure.note].filter(Boolean).join("\n"),
-		},
+		[notes.containment || notes.d1 || "围堵记录待补充", notes.team, notes.riskScope],
+		[
+			notes.occurrenceCause || notes.d4 || "根本原因待补充",
+			notes.d4,
+			notes.fiveWhyOccurrence && `发生 5Why：${notes.fiveWhyOccurrence}`,
+			notes.fiveWhyEscape && `流出 5Why：${notes.fiveWhyEscape}`,
+			notes.escapeCause,
+		],
+		[closure.validation ? "效果已验证" : current < 2 ? "尚未验证" : "效果待验证", notes.d5, notes.d6],
+		[isClosed({ closure }) ? "已结案" : "未结案", notes.d7, closure.note],
 	];
-	return `<section class="detail-card stage-accordion"><header class="detail-card-head"><h2>8D 关键结论与进度</h2><span class="card-hint">${e(currentStage)} ${e(stageNameOf(currentStage))}</span></header>${groups
-		.map((group) => {
-			const status = statusFor(group.keys);
-			const stateIcon =
-				status === "complete"
-					? `<span class="stage-state complete">${icon("check", 11)}</span>`
-					: status === "current"
-						? '<span class="stage-state current"></span>'
-						: '<span class="stage-state upcoming"></span>';
-			const label = group.keys.includes(currentStage) ? `${group.label}（当前进行中）` : group.label;
-			return `<details class="stage-group"${status === "current" ? " open" : ""}><summary>${stateIcon}<span class="stage-group-label">${e(label)}</span><span class="stage-group-brief">${text(group.brief, "待补充")}</span>${icon("chevronDown", 14)}</summary><div class="stage-group-body">${text(group.body, "暂无详细记录")}</div></details>`;
+	return `<section class="detail-card stage-accordion"><header class="detail-card-head"><h2>处理记录</h2></header>${phases
+		.map(({ label }, index) => {
+			const [brief, ...details] = groups[index];
+			const body = [...new Set([brief, ...details].filter(Boolean))].join("\n");
+			const status = index === current ? "current" : index < current ? "complete" : "upcoming";
+			return `<details class="stage-group"${index === current ? " open" : ""}><summary><span class="stage-state ${status}"></span><span class="stage-group-label">${label}</span><span class="stage-group-brief">${text(brief)}</span>${icon("chevronDown", 14)}</summary><div class="stage-group-body">${text(body)}</div></details>`;
 		})
 		.join("")}</section>`;
 }
@@ -322,11 +265,11 @@ function caseRail(record, state) {
 	const activity = Array.isArray(record.activity) ? record.activity : [];
 	const expanded = Boolean(state?.activityExpanded);
 	const visibleActivity = expanded ? activity.slice(0, 20) : activity.slice(0, 3);
-	const closed = record.closure?.validation;
+	const closed = isClosed(record);
 	const quantityMarkup = record.quantityTotal
 		? `${text(record.quantity, "—")}<small> / ${text(record.quantityTotal, "—")}</small>`
 		: text(record.quantity, "待补充");
-	return `<aside class="case-rail"><section class="detail-card rail-card"><div class="rail-metrics"><div class="rail-quantity"><span>不良数量</span><strong>${quantityMarkup}</strong>${hasRate || record.defectRate ? `<em>不良率 ${e(rate)}</em>` : ""}</div><div class="rail-measured"><span>实测状态</span><strong class="${record.measured ? "" : "is-warning"}">${text(record.measured || "待补充")}</strong></div></div><dl class="rail-fields"><div><dt>负责人</dt><dd>${text(record.owner, "未分配")}</dd></div><div><dt>当前阶段</dt><dd>${statusTag(record.stage || "D1", "info")}</dd></div><div><dt>闭环状态</dt><dd>${statusTag(closed ? "效果已验证" : "效果待验证", closed ? "success" : "warning")}</dd></div><div class="span-2"><dt>客户料号</dt><dd class="code-value">${text(record.customerPart, "未记录")}</dd></div><div><dt>批次</dt><dd>${text(record.batch, "未记录")}</dd></div><div><dt>最近更新</dt><dd>${date(record.updatedAt, true)}</dd></div></dl><p class="rail-description">${text(record.description, "尚未填写客诉描述")}</p><div class="rail-activity"><div class="rail-activity-head"><h2>最近活动</h2>${activity.length > 3 ? `<button type="button" class="text-link" data-action="toggle-activity">${expanded ? "收起动态" : "查看全部动态"}</button>` : ""}</div>${
+	return `<aside class="case-rail"><section class="detail-card rail-card"><div class="rail-metrics"><div class="rail-quantity"><span>不良数量</span><strong>${quantityMarkup}</strong>${hasRate || record.defectRate ? `<em>不良率 ${e(rate)}</em>` : ""}</div><div class="rail-measured"><span>实测状态</span><strong class="${record.measured ? "" : "is-warning"}">${text(record.measured || "待补充")}</strong></div></div><dl class="rail-fields"><div><dt>负责人</dt><dd>${text(record.owner, "未分配")}</dd></div><div><dt>闭环状态</dt><dd>${statusTag(progressLabel(record), closed ? "success" : record.closure?.validation ? "info" : "warning")}</dd></div><div class="span-2"><dt>客户料号</dt><dd class="code-value">${text(record.customerPart, "未记录")}</dd></div><div><dt>批次</dt><dd>${text(record.batch, "未记录")}</dd></div><div><dt>最近更新</dt><dd>${date(record.updatedAt, true)}</dd></div></dl><p class="rail-description">${text(record.description, "尚未填写客诉描述")}</p><div class="rail-activity"><div class="rail-activity-head"><h2>最近活动</h2>${activity.length > 3 ? `<button type="button" class="text-link" data-action="toggle-activity">${expanded ? "收起动态" : "查看全部动态"}</button>` : ""}</div>${
 		visibleActivity.length
 			? `<ol class="rail-timeline">${visibleActivity.map((item) => `<li><span class="timeline-dot"></span><span class="timeline-text">${text(item.text)}</span><time>${shortDateTime(item.at)}</time></li>`).join("")}</ol>`
 			: '<p class="rail-empty">还没有活动记录</p>'
@@ -371,7 +314,7 @@ function sourceStrength(item) {
 // 录入矩阵只接受对应类型文件；XLSX 等未配置解析器的格式仍可上传保存。
 const UPLOAD_ACCEPT = ".pptx,.ppt,.pdf,.xlsx,.csv,.tsv,.log,.txt,.json,.jpg,.jpeg,.png,.webp,.eml,.msg";
 const INTAKE_TYPES = [
-	["report", "8D / 客诉报告", "自动切片 D1-D8 结论", "file", ".pptx,.ppt,.pdf"],
+	["report", "8D / 客诉报告", "按报告章节提取记录", "file", ".pptx,.ppt,.pdf"],
 	["photo", "现场照片与影像", "提取缺陷框选与元数据", "camera", ".jpg,.jpeg,.png,.webp"],
 	["log", "设备与测试日志", "解析工艺参数与异常值", "chart", ".csv,.tsv,.log,.txt"],
 	["mail", "邮件与附件包", "抽取客户邮件与附件", "mail", ".eml,.txt"],
@@ -468,10 +411,13 @@ function evidencePanel(record, state) {
 				`<button type="button" class="source-item ${selected?.id === item.id ? "selected" : ""}" data-action="select-evidence" data-evidence-id="${e(item.id)}"><span class="source-item-id">${statusTag(item.status === "pending" ? "待确认" : "已确认", item.status === "pending" ? "warning" : "success")}</span><span class="source-item-copy"><strong title="${text(item.title)}">${text(item.title)}</strong><small title="${text(evidenceSubtitle(item))}">${text(evidenceSubtitle(item))}</small></span></button>`,
 		)
 		.join("");
-	const right = showDetail
-		? `<section class="evidence-card intake-card evidence-detail-card"><div class="detail-bar"><button type="button" class="text-link" data-action="back-to-intake">${icon("arrowLeft", 14)}<span>返回添加资料</span></button><span>证据详情</span></div>${sourceDetail(selected, record)}</section>`
-		: intakePanel(record, state);
-	return `<div class="case-panel evidence-panel"><div class="evidence-layout"><aside class="evidence-card evidence-index-card"><div class="evidence-index-head"><h1>案件证据<span class="count-badge">${evidence.length}</span></h1></div><div class="evidence-scroll">${list ? `<div class="source-list">${list}</div>` : emptyState("还没有证据", "上传资料后一键入链")}</div></aside>${right}</div></div>`;
+	const right =
+		state.tab === "query"
+			? `<section class="evidence-card intake-card">${queryPanel(record, state)}</section>`
+			: showDetail
+				? `<section class="evidence-card intake-card evidence-detail-card"><div class="detail-bar"><button type="button" class="text-link" data-action="back-to-intake">${icon("arrowLeft", 14)}<span>返回添加资料</span></button><span>证据详情</span></div>${sourceDetail(selected, record)}<div data-source-images="${e(selected.id)}"></div></section>`
+				: intakePanel(record, state);
+	return `<div class="case-panel evidence-panel"><div class="evidence-layout"><aside class="evidence-card evidence-index-card"><div class="evidence-index-head"><h1>案件证据<span class="count-badge">${evidence.length}</span></h1>${state.tab === "query" ? button("返回资料", "back-to-intake") : button("查找记录", "open-query-form")}</div><div class="evidence-scroll">${list ? `<div class="source-list">${list}</div>` : emptyState("还没有证据", "上传资料后一键入链")}</div></aside>${right}</div></div>`;
 }
 
 function sourceDetail(item, record) {
@@ -483,7 +429,7 @@ function sourceDetail(item, record) {
 	const location = String(item.location || "").trim();
 	const linkButton = `<button type="button" class="btn btn-primary" data-action="open-link-evidence-form" data-evidence-id="${e(item.id)}">${icon("plus", 14)}<span>立即关联假设</span></button>`;
 	const linkedSection = linked.length
-		? `<div class="linked-items"><div class="linked-head"><strong>关联假设</strong><span>${statusTag(`${linked.length} 条`, "info")}<button type="button" class="text-link" data-action="open-link-evidence-form" data-evidence-id="${e(item.id)}">追加关联</button></span></div>${linked.map((hypothesis) => `<div class="linked-item"><strong>${text(hypothesis.title)}</strong>${statusTag(HYPOTHESIS_STATUS_LABELS[hypothesis.status] || "待验证", hypothesis.status === "confirmed" ? "success" : "warning")}</div>`).join("")}</div>`
+		? `<div class="linked-items"><div class="linked-head"><strong>关联假设</strong><span>${statusTag(`${linked.length} 条`, "info")}<button type="button" class="text-link" data-action="open-link-evidence-form" data-evidence-id="${e(item.id)}">追加关联</button></span></div>${linked.map((hypothesis) => `<div class="linked-item"><strong>${text(hypothesis.title)}</strong>${statusTag(hypothesis.confirmationSource && hypothesis.status === "confirmed" ? "报告记录结论" : HYPOTHESIS_STATUS_LABELS[hypothesis.status] || "待验证", hypothesis.status === "confirmed" ? "success" : "warning")}</div>`).join("")}</div>`
 		: `<div class="hypothesis-link"><span class="hypothesis-link-icon">${icon("target", 16)}</span><p><strong>当前证据尚未关联到任何根因假设</strong></p>${linkButton}</div>`;
 	return `<div class="source-detail"><div class="source-view-head"><div class="source-title-block"><div class="source-badge-line">${statusTag(item.status === "pending" ? "待确认" : "已确认", item.status === "pending" ? "warning" : "success")}</div><h2>${text(item.title)}</h2><div class="source-file-line">${source ? `<span class="source-file-text" title="${text(source)}">${text(item.kind, "来源资料")} · ${text(shortSourceName(source))}</span><button type="button" class="copy-btn" data-action="copy-source" data-copy="${text(source)}" aria-label="复制来源文件名" title="复制来源文件名">${icon("copy", 14)}</button>` : `<span class="source-file-text">来源未记录</span>`}${location ? `<span class="source-file-location">· ${text(location)}</span>` : ""}</div></div><div class="case-controls">${item.attachmentId ? button("打开原文", "view-attachment", { icon: "external", attrs: { "data-attachment-id": item.attachmentId } }) : ""}${item.status === "pending" ? button("确认证据", "confirm-evidence", { primary: true, icon: "check", attrs: { "data-evidence-id": item.id } }) : ""}</div></div><div class="source-badges"><span class="source-badge is-strong">来源强度 <b>${e(sourceStrength(item))}</b></span><span class="source-badge">业务时间 <b>${text(item.date ? date(item.date) : "未记录")}</b></span><span class="source-badge">工序 / 设备 <b>${text(item.process || item.machine, "未标注")}</b></span></div><div class="source-excerpt"><div class="excerpt-label">原文摘要</div><blockquote>${text(item.excerpt, "暂无原文摘要")}</blockquote></div>${linkedSection}</div>`;
 }
@@ -491,7 +437,7 @@ function sourceDetail(item, record) {
 function analysisPanel(record, state) {
 	const hypotheses = Array.isArray(record.hypotheses) ? record.hypotheses : [];
 	const evidence = Array.isArray(record.evidence) ? record.evidence : [];
-	return `<div class="case-panel analysis-panel"><div class="panel-head"><div><div class="eyebrow">${text(record.stage || "D4")} · 假设与验证</div><h1 class="panel-title">调查分析</h1><p class="subtle">事实、假设、反证和结论保持清晰边界。</p></div><div class="case-controls">${button("添加假设", "open-hypothesis-form", { icon: "plus" })}${button("生成分析建议", "analyze-case", { primary: true, icon: "spark", disabled: state?.busy })}</div></div><div class="analysis-toolbar"><div class="analysis-fact"><span class="eyebrow">当前事实</span><strong>${text(record.measured, "待补充实测值")} <span>vs.</span> ${text(record.spec, "待补充规格")}</strong><small>${text(record.description, "尚未填写问题描述")}</small></div><div class="analysis-counts"><span>${statusTag(`${hypotheses.length} 条假设`, "info")}</span><span>${statusTag(`${evidence.length} 条证据`, "neutral")}</span></div></div><div class="hypothesis-list">${hypotheses.length ? hypotheses.map((item) => hypothesisCard(item, record, state)).join("") : emptyState("还没有分析假设", "点击“生成分析建议”或手动添加一条假设")}</div><div class="cause-columns"><section>${sectionTitle("发生原因", button("编辑", "open-cause-form", { icon: "file" }))}<div class="cause-value">${text(record.stageNotes?.occurrenceCause, "待确认")}</div></section><section>${sectionTitle("流出原因", button("编辑", "open-cause-form", { icon: "file" }))}<div class="cause-value">${text(record.stageNotes?.escapeCause, "待确认")}</div></section></div></div>`;
+	return `<div class="case-panel analysis-panel"><div class="panel-head"><div><div class="eyebrow">${text(stageName(record.stage))} · 假设与验证</div><h1 class="panel-title">调查分析</h1></div><div class="case-controls"><a class="btn" href="/cases?graphId=${encodeURIComponent(record.id)}">查看根因图</a>${button("添加假设", "open-hypothesis-form", { icon: "plus" })}${button("生成分析建议", "analyze-case", { primary: true, icon: "spark", disabled: state?.busy })}</div></div><div class="analysis-toolbar"><div class="analysis-fact"><span class="eyebrow">当前事实</span><strong>${text(record.measured, "待补充实测值")} <span>vs.</span> ${text(record.spec, "待补充规格")}</strong><small>${text(record.description, "尚未填写问题描述")}</small></div><div class="analysis-counts"><span>${statusTag(`${hypotheses.length} 条假设`, "info")}</span><span>${statusTag(`${evidence.length} 条证据`, "neutral")}</span></div></div><div class="hypothesis-list">${hypotheses.length ? hypotheses.map((item) => hypothesisCard(item, record, state)).join("") : emptyState("还没有分析假设", "点击“生成分析建议”或手动添加一条假设")}</div><div class="cause-columns"><section>${sectionTitle("发生原因", button("编辑", "open-cause-form", { icon: "file" }))}<div class="cause-value">${text(record.stageNotes?.occurrenceCause, "待确认")}</div></section><section>${sectionTitle("流出原因", button("编辑", "open-cause-form", { icon: "file" }))}<div class="cause-value">${text(record.stageNotes?.escapeCause, "待确认")}</div></section></div></div>`;
 }
 
 function hypothesisCard(item, record, _state) {
@@ -511,23 +457,37 @@ function hypothesisCard(item, record, _state) {
 				: item.status === "rejected"
 					? "danger"
 					: "warning";
-	return `<article class="hypothesis-card" data-hypothesis-id="${e(item.id)}"><div class="hypothesis-head"><div><h2>${text(item.title)}</h2><small>${item.category === "escape" ? "流出原因" : "发生原因"} · ${text(item.confirmationSource, "案件分析")}</small></div><div class="hypothesis-actions">${statusTag(HYPOTHESIS_STATUS_LABELS[item.status] || "待验证", statusTone)}${item.status !== "confirmed" ? button("确认", "confirm-hypothesis", { icon: "check", attrs: { "data-hypothesis-id": item.id } }) : `<button type="button" class="btn btn-quiet" data-action="create-knowledge-candidate" data-hypothesis-id="${e(item.id)}">创建知识候选</button>`}<button type="button" class="icon-btn" data-action="open-hypothesis-form" data-hypothesis-id="${e(item.id)}" aria-label="编辑假设">${icon("file", 15)}</button></div></div><div class="hypothesis-body"><div class="hypothesis-row"><span>判断依据</span><p>${text(item.rationale, "尚未填写")}</p></div><div class="hypothesis-row"><span>判别方法</span><p>${text(item.check, "尚未填写")}</p></div><div class="hypothesis-row evidence-row"><span>支持证据</span><div>${supportEvidence.length ? supportEvidence.map((evidence) => `<button type="button" class="evidence-chip" data-action="select-evidence" data-evidence-id="${e(evidence.id)}">${text(evidence.title)}</button>`).join("") : `<span class="subtle">暂无</span>`}</div></div><div class="hypothesis-row evidence-row"><span>反证</span><div>${counterEvidence.length ? counterEvidence.map((evidence) => `<button type="button" class="evidence-chip counter" data-action="select-evidence" data-evidence-id="${e(evidence.id)}">${text(evidence.title)}</button>`).join("") : `<p>${text(item.counterCondition, "尚未记录")}</p>`}</div></div></div></article>`;
+	return `<article class="hypothesis-card" data-hypothesis-id="${e(item.id)}"><div class="hypothesis-head"><div><h2>${text(item.title)}</h2><small>${item.category === "escape" ? "流出原因" : "发生原因"} · ${text(item.confirmationSource, "案件分析")}</small></div><div class="hypothesis-actions">${statusTag(item.confirmationSource && item.status === "confirmed" ? "报告记录结论" : HYPOTHESIS_STATUS_LABELS[item.status] || "待验证", statusTone)}${item.status !== "confirmed" ? button("确认", "confirm-hypothesis", { icon: "check", attrs: { "data-hypothesis-id": item.id } }) : `<button type="button" class="btn btn-quiet" data-action="create-knowledge-candidate" data-hypothesis-id="${e(item.id)}">创建知识候选</button>`}<button type="button" class="icon-btn" data-action="open-hypothesis-form" data-hypothesis-id="${e(item.id)}" aria-label="编辑假设">${icon("file", 15)}</button></div></div><div class="hypothesis-body"><div class="hypothesis-row"><span>判断依据</span><p>${text(item.rationale, "尚未填写")}</p></div><div class="hypothesis-row"><span>判别方法</span><p>${text(item.check, "尚未填写")}</p></div><div class="hypothesis-row evidence-row"><span>支持证据</span><div>${supportEvidence.length ? supportEvidence.map((evidence) => `<button type="button" class="evidence-chip" data-action="select-evidence" data-evidence-id="${e(evidence.id)}">${text(evidence.title)}</button>`).join("") : `<span class="subtle">暂无</span>`}</div></div><div class="hypothesis-row evidence-row"><span>反证</span><div>${counterEvidence.length ? counterEvidence.map((evidence) => `<button type="button" class="evidence-chip counter" data-action="select-evidence" data-evidence-id="${e(evidence.id)}">${text(evidence.title)}</button>`).join("") : `<p>${text(item.counterCondition, "尚未记录")}</p>`}</div></div></div></article>`;
 }
 
-function actionsPanel(record) {
-	const actions = Array.isArray(record.actions) ? record.actions : [];
-	const closure = { ...(record.closure || {}), closed: record.closure?.status === "closed" };
-	return `<div class="case-panel actions-panel"><div class="panel-head"><div><div class="eyebrow">责任、期限与验收</div><h1 class="panel-title">措施与闭环</h1><p class="subtle">措施状态与验收依据跟随案件保存。</p></div><div class="case-controls">${button("新增措施", "open-action-form", { primary: true, icon: "plus" })}${button(closure.closed ? "已结案" : "检查结案", "open-closure-form", { icon: "check" })}</div></div><div class="closure-strip"><div><span class="eyebrow">结案状态</span><strong>${closure.closed ? "已结案" : "处理中"}</strong></div><div>${statusTag(closure.closed ? `结案于 ${date(closure.closedAt)}` : "D6 / D7 / D8 尚未全部完成", closure.closed ? "success" : "warning")}</div></div><section>${sectionTitle("措施台账", actions.length ? statusTag(String(actions.length), "info") : "")}${actions.length ? `<div class="table-wrap"><table class="data-table action-table"><thead><tr><th>措施</th><th>责任人</th><th>截止日期</th><th>验收依据</th><th>状态</th><th></th></tr></thead><tbody>${actions.map((item) => `<tr><td><strong>${text(item.title)}</strong></td><td>${text(item.owner, "未分配")}</td><td>${text(item.due, "未设置")}</td><td>${text(item.acceptance, "待填写")}</td><td>${statusTag(ACTION_STATUS_LABELS[item.status] || item.status || "待开始", item.status === "done" ? "success" : item.status === "verify" ? "warning" : "neutral")}</td><td>${button("编辑", "open-action-form", { icon: "file", attrs: { "data-action-id": item.id } })}</td></tr>`).join("")}</tbody></table></div>` : emptyState("尚未建立措施", "措施需要责任人、期限和验收依据")}</section><section>${sectionTitle("结案检查")}${closureChecklist(record)}</section></div>`;
+function actionsPanel(record, state) {
+	// 待办直接定位到目标措施。所有编辑和验收都留在同一份台账内。
+	const actions = [...(record.actions || [])].sort(
+		(a, b) =>
+			Number(b.id === state.actionId) - Number(a.id === state.actionId) ||
+			Number(a.status === "done") - Number(b.status === "done"),
+	);
+	const rows = actions
+		.map((item) => {
+			const source = record.evidence?.find((entry) => entry.id === item.sourceEvidenceId);
+			return `<details class="follow-row" name="follow-up" ${state.actionId === item.id ? "open" : ""}><summary><strong>${text(item.title)}</strong><span>${text(item.owner, "—")}</span><time>${text(item.due, "—")}</time><span class="follow-status ${e(item.status)}">${e(ACTION_STATUS_LABELS[item.status] || "待核对")}</span></summary>
+		<div class="follow-detail"><p>验收依据　${text(item.acceptance, "尚未记录")}</p>
+		${source ? `<a href="/cases?view=evidence&amp;caseId=${encodeURIComponent(record.id)}&amp;evidenceId=${encodeURIComponent(source.id)}">查看来源 · ${text(source.title)}</a>` : ""}
+		${button("编辑措施", "open-action-form", { attrs: { "data-action-id": item.id } })}</div></details>`;
+		})
+		.join("");
+	return `<div class="case-panel actions-panel"><div class="panel-head"><h2>${isClosed(record) ? "已结案" : record.closure?.validation ? "效果已验证" : "效果待验证"}</h2><div class="case-controls">${button("新增措施", "open-action-form", { primary: true, icon: "plus" })}${button(isClosed(record) ? "复核结案" : "检查结案", "open-closure-form")}</div></div>
+	<section class="follow-list">${rows ? `<div class="follow-head"><span>措施</span><span>责任人</span><span>期限</span><span>状态</span></div>${rows}` : emptyState("尚未建立措施", "新增措施并指定责任人")}</section><details><summary>结案检查项</summary>${closureChecklist(record)}</details></div>`;
 }
 
 function closureChecklist(record) {
 	const closure = record.closure || {};
 	const checks = [
-		["D6", "效果验证", closure.validation],
-		["D7", "预防再发", closure.prevention],
-		["D8", "报告签发", closure.reportIssued],
+		["效果验证", closure.validation],
+		["预防再发", closure.prevention],
+		["报告签发", closure.reportIssued],
 	];
-	return `<div class="check-list">${checks.map(([code, label, value]) => `<div class="check-row"><span class="check-box ${value ? "checked" : ""}">${value ? icon("check", 11) : ""}</span><span class="check-code">${code}</span><strong>${label}</strong><span class="subtle">${value ? "已完成" : "待完成"}</span></div>`).join("")}</div>`;
+	return `<div class="check-list">${checks.map(([label, value]) => `<div class="check-row"><span class="check-box ${value ? "checked" : ""}">${value ? icon("check", 11) : ""}</span><strong>${label}</strong><span class="subtle">${value ? "已完成" : "待完成"}</span></div>`).join("")}</div>`;
 }
 
 function reportPill(label, tone) {
@@ -536,7 +496,16 @@ function reportPill(label, tone) {
 
 // 目录状态取自当前案件字段，只用于导航提示，不改写任何业务状态。
 // 目录状态同时供案件报告页与全局报告中心使用。
-export function reportTocItems(record) {
+export function reportTocItems(record, selected) {
+	// 历史目录只读该版本的章节，避免套用本案今天的状态。
+	if (selected)
+		return selected.sections.map(({ title, text }, index) => [
+			`d${index + 1}`,
+			`D${index + 1}`,
+			title.replace(/^D[1-8]\s*/, ""),
+			"saved",
+			text ? "已保存" : "未填写",
+		]);
 	const notes = record.stageNotes || {};
 	const closure = record.closure || {};
 	const actions = Array.isArray(record.actions) ? record.actions : [];
@@ -547,7 +516,7 @@ export function reportTocItems(record) {
 	return [
 		["d1", "D1", "组建团队", notes.team || record.owner ? "done" : "empty", notes.team ? "组长与成员" : "待补充"],
 		["d2", "D2", "问题描述", record.description ? "done" : "empty", "客诉现象与批次"],
-		["d3", "D3", "围堵措施", notes.containment ? "done" : "empty", notes.containment ? "围堵已执行" : "待补充"],
+		["d3", "D3", "围堵措施", notes.containment ? "done" : "empty", notes.containment ? "已有记录" : "待补充"],
 		[
 			"d4",
 			"D4",
@@ -559,18 +528,18 @@ export function reportTocItems(record) {
 			"d5",
 			"D5",
 			"纠正措施",
-			actions.length ? "done" : "empty",
+			actions.length ? (done === actions.length ? "done" : "warning") : "empty",
 			actions.length ? `${done}/${actions.length} 项完成` : "待补充",
 		],
-		["d6", "D6", "效果验证", closure.validation ? "done" : "current", closure.validation ? "已验证" : "持续跟进中"],
-		["d7", "D7", "预防再发", closure.prevention ? "done" : "warning", closure.prevention ? "文件已修订" : "未修订"],
+		["d6", "D6", "效果验证", closure.validation ? "done" : "current", closure.validation ? "已验证" : "待验证"],
 		[
-			"d8",
-			"D8",
-			"结案",
-			closure.status === "closed" ? "done" : "empty",
-			closure.status === "closed" ? "已结案" : "未结案",
+			"d7",
+			"D7",
+			"预防再发",
+			closure.prevention && !notes.d7?.includes("未修订") ? "done" : "warning",
+			closure.prevention ? (notes.d7?.includes("未修订") ? "部分修订" : "已记录") : "待确认",
 		],
+		["d8", "D8", "结案", isClosed({ closure }) ? "done" : "empty", isClosed({ closure }) ? "已结案" : "未结案"],
 	];
 }
 
@@ -600,7 +569,7 @@ function reportModel(record, report) {
 				actions.map((item) => `${item.title}（${ACTION_STATUS_LABELS[item.status] || "待开始"}）`).join("\n"),
 				notes.d6 || "",
 				notes.d7 || "",
-				closure.status === "closed" ? "已结案" : "未结案",
+				isClosed({ closure }) ? "已结案" : "未结案",
 			];
 	return {
 		isDraft: !report,
@@ -645,14 +614,22 @@ function reportVersions(record, selected, state) {
 	return `<section class="report-side-card report-version-card"><div class="report-card-head"><h2>报告版本 <span class="count-badge">${reports.length}</span></h2>${state?.reportId ? "" : reportPill("草稿", "blue")}</div><div class="report-version-list">${draftItem}${savedItems}</div>${exportHistory}</section>`;
 }
 
-function reportToc(record) {
-	const items = reportTocItems(record);
-	return `<section class="report-side-card report-toc-card"><div class="report-card-head"><h2>报告目录 <span>当前案件进度</span></h2></div><div class="report-toc">${items
+function reportToc(record, selected) {
+	const items = reportTocItems(record, selected);
+	return `<section class="report-side-card report-toc-card"><div class="report-card-head"><h2>报告目录</h2></div><div class="report-toc">${items
 		.map(
 			([key, code, label, tone, note]) =>
 				`<button type="button" class="report-toc-item is-${e(tone)}" data-action="jump-report" data-section="${e(key)}"${tone === "current" ? ' aria-current="step"' : ""}><span class="report-toc-dot"></span><span class="report-toc-code">${e(code)}</span><span class="report-toc-label">${e(label)}</span><span class="report-toc-note">${e(note)}</span></button>`,
 		)
 		.join("")}</div></section>`;
+}
+
+// 仅在案件记录明确指出缺少能量闭环值时提示，不能靠“曝光”关键词推断。
+function hasExposureGap(record) {
+	return (
+		!record.closure?.validation &&
+		/(?:缺|未提供|缺少).{0,10}mJ.{0,6}闭环/i.test([record.closure?.note, record.stageNotes?.d6].join(" "))
+	);
 }
 
 export function reportChecks(record) {
@@ -662,14 +639,14 @@ export function reportChecks(record) {
 	).length;
 	return [
 		pending ? `${pending} 项假设仍待验证` : "",
-		closure.validation ? "" : "D6 效果验证持续跟进中",
-		closure.prevention ? "" : "D7 规范与 FMEA 未修订",
-		String(record.stageNotes?.d4 || "").includes("曝光能量") ? "曝光能量缺 mJ 闭环值" : "",
+		closure.validation ? "" : "改善效果待验证",
+		closure.prevention ? "" : "预防再发措施待确认",
+		hasExposureGap(record) ? "曝光能量缺 mJ 闭环值" : "",
 	].filter(Boolean);
 }
 
-function reportChecksCard(record, state) {
-	const checks = reportChecks(record);
+function reportChecksCard(record, state, selected) {
+	const checks = selected ? selected.internalNotes || [] : reportChecks(record);
 	const hidden = Boolean(state?.hideInternal);
 	return `<section class="report-side-card report-check-card"><div class="report-card-head"><h2>${icon("alert", 14)}客户输出前检查</h2>${checks.length ? reportPill(`${checks.length} 项待处理`, "amber") : reportPill("可输出", "green")}</div>${checks.length ? `<ul class="report-check-list">${checks.map((item) => `<li>${text(item)}</li>`).join("")}</ul>` : `<p class="report-check-empty">当前没有阻塞项。</p>`}<div class="report-switch-row"><span>隐藏内部核对标签</span><button type="button" class="report-switch ${hidden ? "is-on" : ""}" role="switch" aria-checked="${hidden}" data-action="toggle-report-tags" aria-label="隐藏内部核对标签"><span></span></button></div></section>`;
 }
@@ -705,8 +682,9 @@ export function reportPaper(record, report, state) {
 				.filter(Boolean)
 		: [];
 	const exposureItem = d4Items.find((item) => item.includes("曝光能量")) || "";
-	const d4Facts = d4Items.filter((item) => item !== exposureItem);
+
 	const exposure = exposureItem.match(/客诉料号曝光能量\s*([0-9]+\s*mJ)/)?.[1] || "";
+	const d4Facts = d4Items.filter((item) => !exposure || item !== exposureItem);
 	const benchmark = exposureItem.match(/非客诉料号\s*([≥>]\s*[0-9]+\s*mJ)/)?.[1] || "";
 	const quantityLabel =
 		Number.isFinite(model.quantity) && Number.isFinite(model.total) && model.total > 0
@@ -723,9 +701,9 @@ export function reportPaper(record, report, state) {
 		(items.length ? items : [fallback]).map((item) => `<p class="paper-copy">${text(item)}</p>`).join("");
 	const internalNotes = isDraft
 		? [
-				closure.validation ? "" : "D6 效果验证仍在持续跟进，尚未完成闭环。",
-				closure.prevention ? "" : "D7 产品开发规范、FMEA、测试规范、CP、SOP 均未修订。",
-				exposure ? "曝光能量仅以曝光格数记录，未提供 mJ 闭环值。" : "",
+				closure.validation ? "" : "改善效果待验证。",
+				closure.prevention ? "" : "预防再发措施待确认。",
+				hasExposureGap(record) ? "曝光能量仅以曝光格数记录，未提供 mJ 闭环值。" : "",
 			].filter(Boolean)
 		: Array.isArray(report.internalNotes)
 			? report.internalNotes
@@ -765,12 +743,12 @@ export function reportPaper(record, report, state) {
 	const d6Body = isDraft ? paragraphHtml(paragraphs(notes.d6)) : paragraphHtml(paragraphs(model.sectionTexts[5]));
 	const d7Text = isDraft ? notes.d7 : model.sectionTexts[6];
 	const d8Text = isDraft
-		? closure.status === "closed"
+		? isClosed({ closure })
 			? "已结案。"
-			: "未结案，待 D6 / D7 完成后签发。"
+			: "未结案，请核对效果验证、预防再发及报告签发记录。"
 		: model.sectionTexts[7];
 	const severityLabel = SEVERITY_LABELS[model.severity] || "未分级";
-	return `<article class="report-paper${state?.hideInternal ? " hide-internal" : ""}" data-report-paper><header class="report-paper-head"><div class="paper-brand"><span class="paper-brand-mark">MK</span><div><strong>满坤品质工程</strong><small>MANKUN QUALITY ENGINEERING</small></div></div><div class="paper-head-meta">${isDraft ? reportPill("实时草稿", "amber") : reportPill("已保存", "green")}<span>${isDraft ? `数据更新 ${date(record.updatedAt, true)}` : `版本 ${date(report.createdAt, true)}`}</span></div></header><div class="paper-title"><h2>${text(model.title)}</h2><p>报告编号：${text(model.number)} <span class="paper-subline-sep">|</span> ${text(model.customer, "未填写")} · ${text(model.caseTitle)} <span class="paper-subline-sep">|</span> ${isDraft ? `数据更新 ${date(record.updatedAt, true)}` : `生成于 ${date(report.createdAt, true)}`}</p></div><div class="paper-facts"><div class="paper-fact"><span>客户</span><strong>${text(model.customer, "未填写")}</strong></div><div class="paper-fact"><span>MK 料号</span><strong class="paper-code">${text(model.part, "未填写")}</strong></div><div class="paper-fact"><span>机型</span><strong>${text(model.customerPart, "未填写")}</strong></div><div class="paper-fact is-critical"><span>不良</span><strong>${text(quantityLabel)} <em>${model.rate ? `(${text(model.rate)})` : ""}</em></strong><small>${e(severityLabel)}</small></div></div><div class="paper-grid-2"><section class="paper-block" id="report-sec-d1"><div class="paper-block-head"><span class="paper-step">D1</span><h3>组建团队</h3>${reportPill(isDraft ? "已记录" : "已填写", "green")}</div>${d1Body}</section><section class="paper-block" id="report-sec-d2"><div class="paper-block-head"><span class="paper-step">D2</span><h3>问题描述</h3>${reportPill(isDraft ? "已确认" : "已填写", "green")}</div>${d2Body}</section></div><div class="paper-grid-2"><section class="paper-block" id="report-sec-d3"><div class="paper-block-head"><span class="paper-step">D3</span><h3>围堵措施</h3>${isDraft ? reportPill("已确认事实", "green") : reportPill("保存版本", "gray")}</div>${d3Body}</section><section class="paper-block" id="report-sec-d4"><div class="paper-block-head"><span class="paper-step">D4</span><h3>根本原因</h3>${isDraft ? reportPill("已确认事实", "green") : reportPill("保存版本", "gray")}${isDraft && exposure ? `<span class="paper-internal-tag">${reportPill("待核查", "amber")}</span>` : ""}</div>${d4Body}</section></div><section class="paper-block paper-flow" id="report-sec-d5"><div class="paper-flow-row"><div class="paper-flow-head"><span class="paper-step">D5</span><h3>纠正措施</h3><span class="paper-flow-meta">${isDraft ? `${actions.filter((item) => item.status === "done").length}/${actions.length} 项完成` : "保存版本"}</span></div>${d5Body}</div><div class="paper-flow-row" id="report-sec-d6"><div class="paper-flow-head"><span class="paper-step">D6</span><h3>效果验证</h3><span class="paper-flow-meta">${closure.validation ? reportPill("已验证", "green") : reportPill("持续跟进中", "amber")}</span></div>${d6Body}</div></section><div class="paper-grid-2"><section class="paper-block" id="report-sec-d7"><div class="paper-block-head"><span class="paper-step">D7</span><h3>预防再发</h3>${closure.prevention ? reportPill("已修订", "green") : reportPill("未修订", "amber")}</div>${paragraphHtml(paragraphs(d7Text))}</section><section class="paper-block" id="report-sec-d8"><div class="paper-block-head"><span class="paper-step">D8</span><h3>结案</h3>${closure.status === "closed" ? reportPill("已结案", "green") : reportPill("未结案", "gray")}</div>${paragraphHtml(paragraphs(d8Text))}</section></div><footer class="paper-foot"><span>引用证据 <strong>${model.sources.length}</strong> 条</span><span class="paper-foot-list">${model.sources
+	return `<article class="report-paper${state?.hideInternal ? " hide-internal" : ""}" data-report-paper><header class="report-paper-head"><div class="paper-brand"><span class="paper-brand-mark">MK</span><div><strong>满坤品质工程</strong><small>MANKUN QUALITY ENGINEERING</small></div></div><div class="paper-head-meta">${isDraft ? reportPill("实时草稿", "amber") : reportPill("已保存", "green")}<span>${isDraft ? `数据更新 ${date(record.updatedAt, true)}` : `版本 ${date(report.createdAt, true)}`}</span></div></header><div class="paper-title"><h2>${text(model.title)}</h2><p>报告编号：${text(model.number)} <span class="paper-subline-sep">|</span> ${text(model.customer, "未填写")} · ${text(model.caseTitle)} <span class="paper-subline-sep">|</span> ${isDraft ? `数据更新 ${date(record.updatedAt, true)}` : `生成于 ${date(report.createdAt, true)}`}</p></div><div class="paper-facts"><div class="paper-fact"><span>客户</span><strong>${text(model.customer, "未填写")}</strong></div><div class="paper-fact"><span>MK 料号</span><strong class="paper-code">${text(model.part, "未填写")}</strong></div><div class="paper-fact"><span>机型</span><strong>${text(model.customerPart, "未填写")}</strong></div><div class="paper-fact is-critical"><span>不良</span><strong>${text(quantityLabel)} <em>${model.rate ? `(${text(model.rate)})` : ""}</em></strong><small>${e(severityLabel)}</small></div></div><div class="paper-grid-2"><section class="paper-block" id="report-sec-d1"><div class="paper-block-head"><span class="paper-step">D1</span><h3>组建团队</h3>${isDraft && !team && !record.owner ? reportPill("待补充", "amber") : reportPill("已记录", "gray")}</div>${d1Body}</section><section class="paper-block" id="report-sec-d2"><div class="paper-block-head"><span class="paper-step">D2</span><h3>问题描述</h3>${isDraft && !record.description ? reportPill("待补充", "amber") : reportPill("已记录", "gray")}</div>${d2Body}</section></div><div class="paper-grid-2"><section class="paper-block" id="report-sec-d3"><div class="paper-block-head"><span class="paper-step">D3</span><h3>围堵措施</h3>${isDraft ? (containmentItems.length ? reportPill("已记录", "gray") : reportPill("待补充", "amber")) : reportPill("保存版本", "gray")}</div>${d3Body}</section><section class="paper-block" id="report-sec-d4"><div class="paper-block-head"><span class="paper-step">D4</span><h3>根本原因</h3>${isDraft ? reportPill(hypotheses.some((h) => h.status === "confirmed" && !h.confirmationSource) ? "有已确认结论" : hypotheses.some((h) => h.confirmationSource) ? "报告记录结论" : "待核对", "gray") : reportPill("保存版本", "gray")}${isDraft && hasExposureGap(record) ? `<span class="paper-internal-tag">${reportPill("待核查", "amber")}</span>` : ""}</div>${d4Body}</section></div><section class="paper-block paper-flow" id="report-sec-d5"><div class="paper-flow-row"><div class="paper-flow-head"><span class="paper-step">D5</span><h3>纠正措施</h3><span class="paper-flow-meta">${isDraft ? `${actions.filter((item) => item.status === "done").length}/${actions.length} 项完成` : "保存版本"}</span></div>${d5Body}</div><div class="paper-flow-row" id="report-sec-d6"><div class="paper-flow-head"><span class="paper-step">D6</span><h3>效果验证</h3><span class="paper-flow-meta">${closure.validation ? reportPill("已验证", "green") : reportPill("待验证", "amber")}</span></div>${d6Body}</div></section><div class="paper-grid-2"><section class="paper-block" id="report-sec-d7"><div class="paper-block-head"><span class="paper-step">D7</span><h3>预防再发</h3>${closure.prevention ? reportPill(/未修订/.test(d7Text || "") ? "部分修订" : "已记录", "gray") : reportPill("待确认", "amber")}</div>${paragraphHtml(paragraphs(d7Text))}</section><section class="paper-block" id="report-sec-d8"><div class="paper-block-head"><span class="paper-step">D8</span><h3>结案</h3>${isClosed({ closure }) ? reportPill("已结案", "green") : reportPill("未结案", "gray")}</div>${paragraphHtml(paragraphs(d8Text))}</section></div><footer class="paper-foot"><span>引用证据 <strong>${model.sources.length}</strong> 条</span><span class="paper-foot-list">${model.sources
 		.map(
 			(item) =>
 				`<span class="paper-source"><strong>${text(item.title)}</strong> · ${text(item.source)} · ${text(item.location, "位置未记录")}</span>`,
@@ -786,7 +764,7 @@ function reportsPanel(record, state) {
 	const reports = Array.isArray(record.reports) ? record.reports : [];
 	const selected = state?.reportId ? reports.find((item) => item.id === state.reportId) || null : null;
 	const exportDisabled = !selected;
-	return `<div class="case-panel reports-panel"><div class="report-layout"><aside class="report-side">${reportVersions(record, selected, state)}${reportToc(record)}${reportChecksCard(record, state)}</aside><section class="report-main"><div class="report-toolbar"><div class="report-toolbar-copy"><span class="eyebrow">可追溯的客户输出</span><h1>8D 报告预览</h1></div><div class="case-controls">${button("生成报告", "open-report-form", { primary: true, icon: "file" })}${button("导出 PDF", "export-report", { icon: "download", disabled: exportDisabled, attrs: { "data-format": "pdf", "data-report-id": selected?.id || "", title: exportDisabled ? "先保存报告版本后可导出" : "导出当前版本 PDF" } })}${button("导出 PPTX", "export-report", { icon: "download", disabled: exportDisabled, attrs: { "data-format": "pptx", "data-report-id": selected?.id || "", title: exportDisabled ? "先保存报告版本后可导出" : "导出当前版本 PPTX" } })}</div></div><div class="report-canvas" data-report-canvas>${reportPaper(record, selected, state)}</div></section></div></div>`;
+	return `<div class="case-panel reports-panel"><div class="report-layout"><aside class="report-side">${reportVersions(record, selected, state)}${reportToc(record, selected)}${reportChecksCard(record, state, selected)}</aside><section class="report-main"><div class="report-toolbar"><div class="report-toolbar-copy"><span class="eyebrow">可追溯的客户输出</span><h1>8D 报告预览</h1></div><div class="case-controls">${button("生成报告", "open-report-form", { primary: true, icon: "file" })}${button("导出 PDF", "export-report", { icon: "download", disabled: exportDisabled, attrs: { "data-format": "pdf", "data-report-id": selected?.id || "", title: exportDisabled ? "先保存报告版本后可导出" : "导出当前版本 PDF" } })}${button("导出 PPTX", "export-report", { icon: "download", disabled: exportDisabled, attrs: { "data-format": "pptx", "data-report-id": selected?.id || "", title: exportDisabled ? "先保存报告版本后可导出" : "导出当前版本 PPTX" } })}</div></div><div class="report-canvas" data-report-canvas>${reportPaper(record, selected, state)}</div></section></div></div>`;
 }
 
 function modalShell(title, body, formName, submitLabel, submitAction = "submit-form") {
@@ -905,7 +883,7 @@ function reportForm(record) {
 		.filter((item) => item.status === "confirmed")
 		.map(
 			(item) =>
-				`${item.category === "escape" ? "流出原因" : "发生原因"}：${item.title}（${HYPOTHESIS_STATUS_LABELS[item.status] || "待验证"}）${item.rationale ? `\n${item.rationale}` : ""}`,
+				`${item.category === "escape" ? "流出原因" : "发生原因"}：${item.title}（${item.confirmationSource && item.status === "confirmed" ? "报告记录结论" : HYPOTHESIS_STATUS_LABELS[item.status] || "待验证"}）${item.rationale ? `\n${item.rationale}` : ""}`,
 		)
 		.join("\n\n");
 	const actions = (record.actions || [])
@@ -951,13 +929,26 @@ function reportForm(record) {
 				.join("\n"),
 		],
 		["D7 预防再发", stageNotes.d7 || (closure.prevention ? "预防再发文件已更新" : "预防再发文件待确认")],
-		["D8 结案", closure.status === "closed" ? "已结案" : "未结案"],
+		["D8 结案", isClosed({ closure }) ? "已结案" : "未结案"],
 	];
 	return modalShell(
 		"生成报告",
 		formField("报告标题", "title", `${record.title || "客诉"} · 8D 质量改善报告`, { required: true }) +
-			sections
-				.map(([title, value], index) => formField(title, `section_${index}`, value, { type: "textarea", rows: 4 }))
+			phases
+				.map(({ label, stages }) => {
+					// 四组编辑内容仍按原始章节编号提交，已有报告与导出格式不变。
+					const fields = stages
+						.map((code) => {
+							const index = Number(code.slice(1)) - 1;
+							const [title, value] = sections[index];
+							return formField(title.replace(/^D[1-8]\s*/, ""), `section_${index}`, value, {
+								type: "textarea",
+								rows: 3,
+							});
+						})
+						.join("");
+					return `<details class="report-phase"${stages.includes(record.stage) ? " open" : ""}><summary>${label}</summary>${fields}</details>`;
+				})
 				.join("") +
 			formField("包含引用资料", "includeSources", "yes", {
 				type: "select",
@@ -973,12 +964,12 @@ function reportForm(record) {
 }
 
 function closureForm(record) {
-	const closure = { ...(record.closure || {}), closed: record.closure?.status === "closed" };
+	const closure = { ...(record.closure || {}), closed: isClosed(record) };
 	return modalShell(
 		"结案检查",
 		`<div class="closure-form-list"><label class="check-input"><input type="checkbox" name="validation"${closure.validation ? " checked" : ""}><span>效果验证已完成</span></label><label class="check-input"><input type="checkbox" name="prevention"${closure.prevention ? " checked" : ""}><span>预防再发文件已更新</span></label><label class="check-input"><input type="checkbox" name="reportIssued"${closure.reportIssued ? " checked" : ""}><span>报告已签发</span></label></div>${formField("结案说明", "note", closure.note, { type: "textarea", rows: 4 })}`,
 		"closure",
-		closure.closed ? "保存结案信息" : "保存结案检查",
+		closure.closed ? "保存复核结果" : "保存结案检查",
 		"save-closure",
 	);
 }
@@ -1012,13 +1003,13 @@ function queryPanel(record, state) {
 		"source",
 		source,
 		{ type: "select", options: [["", "选择案件文件"]] },
-	)}${formField("关键词", "term", term, { placeholder: "输入设备、工序或批次关键词" })}${formField("开始时间", "from", from, { type: "datetime-local" })}${formField("结束时间", "to", to, { type: "datetime-local" })}</div><div class="form-actions">${button("运行查询", "run-query", { primary: true, icon: "search", type: "submit" })}</div></form>${results.length ? `<div class="query-results"><div class="section"><h3>查询结果</h3>${statusTag(resultSummary, "info")}</div><p class="subtle">来源文件：${text(state?.querySourceName, "案件附件")} · 条件：${text(term, "全部关键词")}${from ? ` · 起始 ${text(from)}` : ""}${to ? ` · 截止 ${text(to)}` : ""}</p><div class="table-wrap"><table class="data-table"><thead><tr><th>业务时间</th><th>行</th><th>记录</th><th></th></tr></thead><tbody>${results.map((item, index) => `<tr><td>${text(item.timestamp || item.date, "未记录")}</td><td>${text(item.line, "—")}</td><td>${text(item.text, "—")}</td><td>${button("确认并加入证据", "save-query-evidence", { icon: "plus", attrs: { "data-result-index": index } })}</td></tr>`).join("")}</tbody></table></div></div>` : resultState}</section>`;
+	)}${formField("关键词", "term", term, { placeholder: "输入设备、工序或批次关键词" })}${formField("开始时间", "from", from, { type: "datetime-local" })}${formField("结束时间", "to", to, { type: "datetime-local" })}</div><div class="form-actions">${button("运行查询", "run-query", { primary: true, icon: "search", type: "submit" })}</div></form>${results.length ? `<div class="query-results"><div class="section"><h3>查询结果</h3>${statusTag(resultSummary, "info")}</div><p class="subtle">来源文件：${text(state?.querySourceName, "案件附件")} · 条件：${text(term, "全部关键词")}${from ? ` · 起始 ${text(from)}` : ""}${to ? ` · 截止 ${text(to)}` : ""}</p><div class="table-wrap"><table class="data-table"><thead><tr><th>业务时间</th><th>行</th><th>记录</th><th></th></tr></thead><tbody>${results.map((item, index) => `<tr><td>${text(item.timestamp || item.date, "未记录")}</td><td>${text(item.line, "—")}</td><td>${item.text?.length > 80 ? `<details><summary>${text(item.text.slice(0, 80))}…</summary>${text(item.text)}</details>` : text(item.text, "—")}</td><td>${button("确认并加入证据", "save-query-evidence", { icon: "plus", attrs: { "data-result-index": index } })}</td></tr>`).join("")}</tbody></table></div></div>` : resultState}</section>`;
 }
 
 /** 根据当前页签渲染案件内容。控制器可在外层追加 queryPanel 或 modal。 */
 export function renderPanel(record, tab = "overview", state = {}) {
 	if (!record) return emptyState("尚未选择案件", "从案件工作台打开一个案件");
-	const activeTab = TAB_LABELS[tab] ? tab : "overview";
+	const activeTab = tab === "query" ? "evidence" : TAB_LABELS[tab] ? tab : "overview";
 	const panel =
 		activeTab === "overview"
 			? overviewPanel(record, state)
@@ -1026,15 +1017,13 @@ export function renderPanel(record, tab = "overview", state = {}) {
 				? evidencePanel(record, state)
 				: activeTab === "analysis"
 					? analysisPanel(record, state)
-					: activeTab === "query"
-						? queryPanel(record, state)
-						: activeTab === "actions"
-							? actionsPanel(record, state)
-							: reportsPanel(record, state);
+					: activeTab === "actions"
+						? actionsPanel(record, state)
+						: reportsPanel(record, state);
 	// 证据链与报告需要独占画布承载双栏，其他页签保留右栏属性。
 	const isEvidence = activeTab === "evidence";
 	const isReport = activeTab === "reports";
-	const wide = isEvidence || isReport;
+	const wide = isEvidence || isReport || activeTab === "actions";
 	const bodyClass = wide ? "case-detail-body is-wide" : "case-detail-body";
 	const mainClass = isEvidence
 		? "case-detail-main is-evidence"

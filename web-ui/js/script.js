@@ -243,11 +243,15 @@ async function loadCaseContext(caseId, generation = state.viewGeneration) {
 	caseContextName.textContent = "正在载入当前案件…";
 	caseContextLink.href = casePage(caseId, view);
 	try {
-		const record = await api.getCase(caseId);
+		// 与案件工作台共用进度规则，受理阶段不提前提示效果验证。
+		const [record, { stageName, progressLabel }] = await Promise.all([
+			api.getCase(caseId),
+			import("/cases/js/workflow.js"),
+		]);
 		if (generation !== state.viewGeneration) return;
 		state.caseRecord = record;
 		caseContextName.textContent = `${record.customer || "未填写客户"} · ${record.title || "未命名案件"}`;
-		caseContextValidation.textContent = record.closure?.validation === true ? "效果已确认" : "效果待验证";
+		caseContextValidation.textContent = `${stageName(record.stage)} · ${progressLabel(record)}`;
 		caseContextValidation.hidden = false;
 	} catch {
 		if (generation === state.viewGeneration) caseContextName.textContent = "案件无法打开。请返回工作台核对案件。";

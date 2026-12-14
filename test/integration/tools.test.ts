@@ -112,7 +112,8 @@ test("案件助手只引用当前批次的附件行，且查询结果保持待�
 		env.harness.setResponses([
 			(context) => {
 				const instructions = JSON.stringify(context);
-				assert.match(instructions, /D6 效果验证：待验证/);
+				assert.match(instructions, /当前阶段：受理与围堵/);
+				assert.match(instructions, /效果验证：待验证/);
 				assert.match(instructions, /只问一项能改变判定的缺口/);
 				return fauxAssistantMessage(fauxToolCall("search_case_records", { query: "曝光" }), {
 					stopReason: "toolUse",

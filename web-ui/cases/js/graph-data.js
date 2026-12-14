@@ -1,18 +1,9 @@
+import { isClosed, stageName } from "./workflow.js";
+
 // 根因关联图只读取案件接口返回的数据，节点来源保留到证据记录。
 
 const SAGEM_NUMBER = "CS20260702001";
 const GUANGXIANG_NUMBER = "CS2026072701";
-
-const STAGE_LABELS = {
-	D1: "D1 信息",
-	D2: "D2 缺陷",
-	D3: "D3 围堵",
-	D4: "D4 根因",
-	D5: "D5 改善",
-	D6: "D6 验证",
-	D7: "D7 预防",
-	D8: "D8 结案",
-};
 
 // 两份真实 8D 报告的节点短语来自 seed-cases.ts 中的已确认证据。
 const KNOWN_CHAIN = {
@@ -147,12 +138,14 @@ function genericNodes(record, category) {
 }
 
 function statusOf(record) {
+	// 最新人工状态优先于历史报告中的跟进备注。
+	if (isClosed(record)) return "已结案";
+	if (record?.closure?.validation === true) return "效果已验证";
 	const source = [text(record?.stageNotes?.d6), text(record?.closure?.note)].join(" ");
 	if (/待跟进客户端效果|客户端效果待跟进/.test(source)) return "待跟进客户端效果";
 	if (source.includes("持续跟进中")) return "持续跟进中";
-	if (record?.closure?.validation === true) return "已验证";
-	if (record?.closure?.status === "closed") return "已结案";
-	return STAGE_LABELS[text(record?.stage)] || "";
+
+	return record?.stage ? stageName(record.stage) : "";
 }
 
 function quantityOf(record) {

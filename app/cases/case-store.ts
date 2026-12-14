@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isClosed, stageName } from "../../web-ui/cases/js/workflow.js";
 import { AppError, type Source } from "../contracts/protocol.ts";
 import { atomicJson } from "../sessions/session-store.ts";
 import { extractPptxSlides } from "./pptx-text.ts";
@@ -371,6 +372,10 @@ function validateClosure(value: unknown): CaseClosure {
 	const raw = ensurePlainObject(value, "closure");
 	const status = text(raw.status, "closure.status", true, 30);
 	if (!["open", "conditional", "closed"].includes(status)) throw new AppError("INVALID_INPUT", 400, "结案状态不合法");
+	for (const key of ["validation", "prevention", "reportIssued"]) {
+		if (raw[key] !== undefined && typeof raw[key] !== "boolean")
+			throw new AppError("INVALID_INPUT", 400, "请核对结案检查项");
+	}
 	return Object.assign({ status: status as CaseClosure["status"] }, raw);
 }
 
@@ -591,6 +596,8 @@ export class CaseStore {
 		const stage = text(input.stage ?? "D1", "阶段", true, 10);
 		if (!severities.has(severity as CaseSeverity)) throw new AppError("INVALID_INPUT", 400, "严重度不合法");
 		if (!stages.has(stage as CaseStage)) throw new AppError("INVALID_INPUT", 400, "阶段不合法");
+		if (stage === "D7" || stage === "D8")
+			throw new AppError("STAGE_PREREQUISITE_MISSING", 409, "请先建案并确认改善效果");
 		const caseRecord: ComplaintCase = {
 			id: randomUUID(),
 			number,
@@ -694,17 +701,35 @@ export class CaseStore {
 			if (!Array.isArray(input.attachments)) throw new AppError("INVALID_INPUT", 400, "附件必须是数组");
 			next.attachments = input.attachments.map(validateAttachment);
 		}
-		if (input.closure !== undefined) next.closure = validateClosure(input.closure);
-		if (input.stage === "D7" && next.closure?.validation !== true)
-			throw new AppError("STAGE_PREREQUISITE_MISSING", 409, "请先记录 D6 效果验证结果");
-		if (input.stage === "D8" && !(next.closure?.validation && next.closure.prevention && next.closure.reportIssued))
-			throw new AppError("STAGE_PREREQUISITE_MISSING", 409, "请先完成 D6、D7 和报告签发检查");
+		// 在同一次保存中校验阶段与结案状态，兼容只提交检查项的旧客户端。
+		if (input.closure !== undefined) {
+			next.closure = validateClosure(input.closure);
+			if (input.stage === undefined) {
+				if (next.closure.status === "closed") next.stage = "D8";
+				else if (next.stage === "D8" || next.stage === "D7") next.stage = next.closure.validation ? "D7" : "D6";
+				else if (next.closure.validation && (next.stage === "D5" || next.stage === "D6")) next.stage = "D7";
+			}
+		}
+		if (input.stage !== undefined || input.closure !== undefined) {
+			if (next.stage === "D7" && next.closure?.validation !== true)
+				throw new AppError("STAGE_PREREQUISITE_MISSING", 409, "请先确认改善效果");
+			if ((next.stage === "D8" || next.closure?.status === "closed") && !(next.stage === "D8" && isClosed(next)))
+				throw new AppError("STAGE_PREREQUISITE_MISSING", 409, "请在结案检查中确认效果验证、预防再发及报告签发");
+		}
 		if (input.knowledgeCandidates !== undefined) {
 			if (!Array.isArray(input.knowledgeCandidates)) throw new AppError("INVALID_INPUT", 400, "知识候选必须是数组");
 			next.knowledgeCandidates = input.knowledgeCandidates.map(validateKnowledgeCandidate);
 		}
 		next.updatedAt = new Date().toISOString();
-		this.addActivity(next, "案件信息已更新");
+		const activity =
+			isClosed(next) !== isClosed(current)
+				? isClosed(next)
+					? "案件已结案"
+					: "案件已重开"
+				: stageName(current.stage) !== stageName(next.stage)
+					? `阶段变更为${stageName(next.stage)}`
+					: "案件信息已更新";
+		this.addActivity(next, activity);
 		return this.write(ownerId, next);
 	}
 	remove(ownerId: string, caseId: string): void {

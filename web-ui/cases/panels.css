@@ -654,7 +654,7 @@
 
 .check-row {
 	display: grid;
-	grid-template-columns: 20px 36px minmax(0, 1fr) auto;
+	grid-template-columns: 20px minmax(0, 1fr) auto;
 	align-items: center;
 	gap: 10px;
 	padding: 10px 12px;
@@ -1828,7 +1828,7 @@
 	}
 
 	.check-row {
-		grid-template-columns: 20px 30px minmax(0, 1fr);
+		grid-template-columns: 20px minmax(0, 1fr);
 	}
 
 	.check-row > .subtle {
@@ -1918,7 +1918,7 @@
 	height: 32px;
 }
 
-/* 页签与 8D 胶囊合并为一行 */
+/* 页签与案件阶段合并为一行 */
 .case-nav-row {
 	display: flex;
 	align-items: center;
@@ -1950,36 +1950,29 @@
 	font-weight: 600;
 }
 
-/* 微型 8D 阶段胶囊：完成绿勾，当前蓝色高亮，后续灰色 */
+/* 四个业务阶段直接显示名称，窄屏允许换行。 */
 .stage-pills {
 	display: flex;
 	align-items: center;
-	flex: none;
-	gap: 3px;
+	flex-wrap: wrap;
+	gap: 4px;
 }
 
 .stage-pill {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 4px;
-	height: 22px;
-	min-width: 22px;
-	padding: 0 5px;
+	min-height: 28px;
+	padding: 0 7px;
 	border: 1px solid var(--line-strong);
 	border-radius: 5px;
-	background: var(--surface-muted);
-	color: var(--muted);
-	font-size: 10px;
+	font-size: 12px;
 	font-weight: 500;
-	line-height: 1;
 	white-space: nowrap;
-	cursor: pointer;
 }
 
-.stage-pill:disabled {
-	opacity: 0.55;
-	cursor: not-allowed;
+button.stage-pill {
+	cursor: pointer;
 }
 
 .stage-pill-complete {
@@ -1999,17 +1992,6 @@
 	border-color: #e2e8f0;
 	background: #f1f5f9;
 	color: var(--muted-soft);
-}
-
-.stage-pill-code {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-}
-
-.stage-pill-label {
-	font-size: 10px;
-	font-weight: 600;
 }
 
 /* 双栏主体 */
@@ -3329,3 +3311,8 @@
 .queue-empty small {
 	font-size: 10px;
 }
+
+/* 报告按办理阶段折叠，正文保留独立章节。 */
+.report-phase { grid-column: 1 / -1; min-width: 0; border-bottom: 1px solid var(--line-soft); }
+.report-phase summary { padding: 10px 0; cursor: pointer; font-weight: 600; }
+.report-phase .field-input { margin: 0 0 12px; }

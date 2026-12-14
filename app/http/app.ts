@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createReadStream, type Stats, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, resolve, sep } from "node:path";
+import { stageName } from "../../web-ui/cases/js/workflow.js";
 import type { AgentService } from "../agent/agent-service.ts";
 import { searchCaseAttachments } from "../cases/case-query.ts";
 import { CaseStore } from "../cases/case-store.ts";
@@ -38,7 +39,7 @@ function parseAnalysis(reply: string, current: ComplaintCase): CaseHypothesis[] 
 		throw new AppError("INVALID_AGENT_RESPONSE", 502, "Agent 返回的分析格式无效");
 	const hypotheses = (value as { hypotheses: unknown[] }).hypotheses;
 	if (hypotheses.length > 12) throw new AppError("INVALID_AGENT_RESPONSE", 502, "Agent 返回的假设数量超出限制");
-	const evidenceIds = new Set(current.evidence.map((item) => item.id));
+	const evidenceIds = new Set(current.evidence.filter((item) => item.status === "confirmed").map((item) => item.id));
 	return hypotheses.map((item, index) => {
 		if (!item || typeof item !== "object" || Array.isArray(item))
 			throw new AppError("INVALID_AGENT_RESPONSE", 502, `第 ${index + 1} 条假设格式无效`);
@@ -79,7 +80,7 @@ async function analyzeCase(
 	caseId: string,
 ): Promise<ComplaintCase> {
 	const current = cases.get(ownerId, caseId);
-	const temporary = service.create(ownerId);
+	const temporary = service.create(ownerId, caseId);
 	try {
 		const prompt = [
 			"请根据下列客诉资料与正式证据整理调查假设。",
@@ -97,17 +98,20 @@ async function analyzeCase(
 					spec: current.spec,
 					measured: current.measured,
 					quantity: current.quantity,
-					stage: current.stage,
+					stage: stageName(current.stage),
+					validation: current.closure?.validation === true,
 				},
-				evidence: current.evidence.map(({ id, title, kind, source, location, date, excerpt }) => ({
-					id,
-					title,
-					kind,
-					source,
-					location,
-					date,
-					excerpt,
-				})),
+				evidence: current.evidence
+					.filter((item) => item.status === "confirmed")
+					.map(({ id, title, kind, source, location, date, excerpt }) => ({
+						id,
+						title,
+						kind,
+						source,
+						location,
+						date,
+						excerpt,
+					})),
 			}),
 		].join("\n\n");
 		const submission = service.submit(ownerId, temporary.sessionId, { requestId: randomUUID(), message: prompt });
@@ -115,7 +119,13 @@ async function analyzeCase(
 		const result = await submission.done;
 		if (result.status !== "succeeded") throw new AppError(result.errorCode ?? "MODEL_UNAVAILABLE", 503);
 		const hypotheses = parseAnalysis(result.reply, current);
-		return cases.update(ownerId, caseId, { hypotheses });
+		// 保留原报告及人工判断，自动分析仅补入新的调查方向。
+		const additions = hypotheses.filter((item) => !current.hypotheses.some((saved) => saved.id === item.id));
+		if (!additions.length) return current;
+		return cases.update(ownerId, caseId, {
+			updatedAt: current.updatedAt,
+			hypotheses: [...current.hypotheses, ...additions],
+		});
 	} finally {
 		await service.delete(ownerId, temporary.sessionId);
 	}

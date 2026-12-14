@@ -342,6 +342,8 @@ async function loadWebHarness(): Promise<WebHarness> {
 		"evidence-preview-error",
 		"evidence-preview-close",
 		"evidence-preview-link",
+		// 会话工具栏在组件加载失败时承载新建按钮。
+		"chat-actions",
 		"chat-case-context",
 		"chat-case-name",
 		"chat-case-validation",
@@ -374,7 +376,9 @@ async function loadWebHarness(): Promise<WebHarness> {
 		document,
 		localStorage: new FakeStorage(),
 		sessionStorage: new FakeStorage(),
-		location: { search: "" },
+		location: { search: "", href: "http://localhost/" },
+		URL,
+		history: { replaceState: () => undefined },
 		URLSearchParams,
 		addEventListener: () => undefined,
 		setTimeout: (callback: () => void) => {
@@ -1584,6 +1588,10 @@ test("browser groups sessions by calendar day and operates the keyboard accessib
 test("browser toggles the sidebar and reports knowledge retrieval state from actual events", async () => {
 	const harness = await loadWebHarness();
 	const shell = harness.document.getElementById("app-shell")!;
+	// 会话抽屉默认收起，先从可见入口展开，再验证双向切换。
+	assert.equal(shell.classList.contains("sidebar-collapsed"), true);
+	harness.document.getElementById("sidebar-expand-btn")!.trigger("click");
+	assert.equal(shell.classList.contains("sidebar-collapsed"), false);
 	harness.document.getElementById("sidebar-collapse-btn")!.trigger("click");
 	assert.equal(shell.classList.contains("sidebar-collapsed"), true);
 	assert.equal(harness.document.getElementById("sidebar-expand-btn")!.hidden, false);

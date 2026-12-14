@@ -43,3 +43,34 @@
 @media (max-width: 760px) {
  #case-app .desk-menu { inset: 0; margin: auto; max-width: calc(100vw - 32px); }
 }
+/* 列对齐后，案件名只在切换栏出现一次。 */
+.follow-list { background: white; color: var(--pcb-ink); font-size: 14px; }
+.follow-list .desk-tools { padding: 6px 10px; }
+.follow-head, .follow-row summary { display: grid; grid-template-columns: minmax(0,1fr) 12% 16% 76px 20px; align-items: center; gap: 12px; padding: 15px 20px; border-top: 1px solid var(--pcb-line); }
+.follow-head { padding-block: 10px; background: #f7f8fb; font-size: 13px; color: var(--pcb-muted); }
+.follow-row summary, .case-panel summary { cursor: pointer; overflow-wrap: anywhere; }
+.follow-row summary strong { font-weight: 500; }
+.follow-row summary:is(:hover,:focus-visible), .follow-row[open] { background: #f6f5ff; }
+.follow-row[open] summary::after { transform: rotate(225deg); }
+.follow-row summary time, .follow-row summary span, .follow-detail { color: var(--pcb-muted); font-size: 13px; }
+.follow-row .verify { color: #994708; }
+.follow-row .doing { color: var(--pcb-action); }
+.follow-detail { padding: 0 20px 16px; line-height: 1.7; overflow-wrap: anywhere; }
+.follow-detail p { margin: 0 0 5px; }
+@media (max-width: 760px) {
+ .follow-head { display: none; }
+ .follow-row summary { grid-template-columns: 1fr auto auto 14px; gap: 8px; padding: 12px; }
+ .follow-row summary strong { grid-column: 1 / -1; }
+ .follow-detail { padding-inline: 12px; }
+}
+/* 工作台与其他产品共享两行移动导航，取消旧的第三行。 */
+#case-return { margin-left:auto; white-space:nowrap; }
+#case-return:not([hidden]) + #sidebar-new-case { margin-left:0; }
+[data-source-images] img { max-width:100%; display:block; margin-top:10px; }
+.follow-detail .btn { margin-left:12px; }
+@media (max-width:760px) {
+ body.cases-app { --pcb-module-height:104px; }
+ body.cases-app .pcb-module-bar { grid-template-rows:52px 48px; }
+ #case-return:not([hidden]) + #sidebar-new-case { display:none; }
+ #case-return { grid-row:1; grid-column:2; }
+}
