@@ -1,4 +1,4 @@
-﻿/*
+/*
  * 质量助手 · 方案二视觉覆盖
  * 只负责内容工作区、欢迎态、输入区和抽屉内部的视觉层。
  * 顶部产品导航、侧栏开合尺寸和标准比对结果由各自模块维护。
@@ -109,23 +109,6 @@ body {
 .save-case-hypothesis,
 .saved-case-hypothesis {
 	color: var(--assistant-purple);
-}
-
-.knowledge-status {
-	border-color: var(--assistant-purple-line);
-	color: var(--assistant-muted);
-	background: #fbfaff;
-}
-
-.knowledge-status[data-state="connected"] {
-	border-color: var(--assistant-purple-line);
-	color: var(--assistant-purple);
-	background: var(--assistant-purple-soft);
-}
-
-.knowledge-status[data-state="connected"] .knowledge-status-dot,
-.knowledge-status-dot {
-	background: var(--assistant-purple);
 }
 
 /* 对话区域只保留一条连续内容轴，避免装饰抢占阅读空间。 */
@@ -279,29 +262,33 @@ body {
 	color: var(--assistant-muted);
 }
 
-.composer-tool {
-	border-color: var(--assistant-purple-line);
-	border-radius: 9px;
-	color: var(--assistant-muted);
-	background: #ffffff;
+/* 原生工具栏在组件加载前也要给文字按钮留足宽度，用量过长时整项换行。 */
+.composer-toolbar-left {
+	flex-wrap: wrap;
+	gap: 6px 12px;
 }
 
-/* 次要操作保留原有键盘顺序与可访问名称，仅以图标占位。 */
 .composer-tool {
-	width: 32px;
+	flex: none;
+	width: auto;
 	justify-content: center;
-	padding-inline: 0;
+	padding-inline: 8px;
 	border-color: transparent;
+	border-radius: 9px;
+	color: var(--assistant-muted);
 	background: transparent;
 }
 
-.composer-tool span {
-	display: none;
+.composer-usage {
+	max-width: 100%;
+	border-inline-start: 1px solid var(--assistant-line);
+	padding-inline-start: 12px;
+	box-sizing: border-box;
 }
 
 .composer-tool:hover,
 .composer-tool[aria-expanded="true"],
-.composer-tool.is-selected {
+.composer-tool[aria-pressed="true"] {
 	border-color: var(--assistant-purple-line);
 	color: var(--assistant-purple);
 	background: var(--assistant-purple-soft);
@@ -510,3 +497,35 @@ body {
 /* 欢迎态减弱装饰，让输入和可执行的快捷问题优先。 */
 .welcome-copy h1 { margin-bottom: 0; }
 @media (max-width: 760px) { .welcome { padding: 0; } }
+
+/* 组件加载完成后接管原生入口，窄屏为发送按钮预留空间。 */
+#assistant-tools:empty,
+#assistant-tools:not(:empty) + .composer-toolbar-left { display: none; }
+#assistant-tools { min-width: 0; }
+.assistant-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.assistant-actions .ant-btn { height: 34px; box-shadow: none; }
+.assistant-actions .ant-btn .anticon { font-size: 16px; }
+.assistant-actions .ant-btn:not(:disabled):hover { background: var(--assistant-purple-soft); color: var(--assistant-purple-deep); }
+.round-metrics { width: min(270px, 76vw); max-height: 55dvh; overflow: auto; font-size: 12px; color: var(--assistant-muted); }
+.round-metrics dl { margin: 0 0 8px; padding-bottom: 8px; border-bottom: 1px solid var(--assistant-line); }
+.round-metrics dl div { display: flex; justify-content: space-between; gap: 12px; line-height: 1.9; }
+.round-metrics dt { flex: none; }
+.round-metrics dd { margin: 0; color: var(--assistant-ink); overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 650px) {
+ .assistant-actions .ant-btn { padding-inline: 5px; gap: 4px; font-size: 12px; }
+ .assistant-actions .ant-divider, .assistant-actions .round-label { display: none; }
+}
+
+/* 回复气泡内的等待反馈，减少动态效果时保留状态文字。 */
+.assistant-thinking { display:inline-flex; align-items:center; gap:4px; min-height:28px; color:var(--assistant-muted); font-size:14px; }
+.assistant-thinking .thinking-label { margin-right:5px; }
+.assistant-thinking i { width:5px; height:5px; border-radius:50%; background:#775adc; animation:assistant-pulse 1.15s infinite ease-in-out; }
+.assistant-thinking i:nth-child(3) { animation-delay:.15s; }
+.assistant-thinking i:nth-child(4) { animation-delay:.3s; }
+@keyframes assistant-pulse { 0%,60%,100% {opacity:.32;transform:translateY(0)} 30% {opacity:1;transform:translateY(-4px)} }
+@media (prefers-reduced-motion: reduce) { .assistant-thinking i { animation:none; } }
+.attachment-list:not(:empty) {display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;}
+.attachment-list button,.chat-file-name {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;}
+.attachment-list button {padding:5px 10px;border:1px solid var(--assistant-line);background:#f8f7fc;color:var(--assistant-purple-deep);cursor:pointer;border-radius:6px;}
+.chat-file-name {font-weight:500;margin-bottom:5px;}
+#file-error:not(:empty) {font-size:13px;color:#ba3427;margin:4px 0;}

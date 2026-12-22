@@ -38,6 +38,15 @@ export function adaptPiEvent(event: AgentSessionEvent): { type: string; payload:
 					status: record.status,
 					backend: record.backend,
 					warningCode: record.warningCode,
+					...(event.toolName === "search_knowledge_base" &&
+					record.kind === "pcb_evidence" &&
+					Array.isArray(record.evidence)
+						? {
+								sourceIds: record.evidence
+									.map((item) => item?.evidenceId)
+									.filter((id): id is string => typeof id === "string"),
+							}
+						: {}),
 				},
 			};
 		}

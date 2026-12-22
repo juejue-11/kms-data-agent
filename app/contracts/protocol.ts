@@ -33,8 +33,36 @@ export interface Source {
 	caseSourceKind?: "original" | "measure" | "extracted";
 	businessTime?: string;
 }
-/** 请求查询和最终事件使用相同结构；取消或中断时 reply 可能只是部分文本。 */
+// 工序字典由会话列表下发，服务端受理时按同一字典校验。
+export const processes = [
+	"开料",
+	"内层图形",
+	"压合",
+	"钻孔",
+	"沉铜与板电",
+	"外层图形",
+	"阻焊",
+	"表面处理",
+	"成型",
+	"电测",
+	"终检",
+] as const;
+export type ProcessName = (typeof processes)[number];
+export function isProcess(value: unknown): value is ProcessName {
+	return processes.some((name) => name === value);
+}
+export interface KnowledgeSummary {
+	status: "not_run" | "searching" | "matched" | "empty" | "partial" | "failed" | "interrupted";
+	attempts: number;
+	hits: number;
+	failures: number;
+	sourceIds: string[];
+	warningCodes: string[];
+}
 export interface RequestResult {
+	process?: ProcessName;
+	knowledge?: KnowledgeSummary;
+	citedKnowledgeIds?: string[];
 	sessionId: string;
 	requestId: string;
 	status: RequestStatus;

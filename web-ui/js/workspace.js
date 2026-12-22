@@ -221,24 +221,6 @@
 			item.appendChild(actions);
 			return item;
 		}
-
-		updateKnowledge(event) {
-			const payload = event?.payload || {};
-			const backend = String(payload.backend || "").toLowerCase();
-			if (payload.toolName !== "search_knowledge_base" && !/knowledge|kb|ragflow/.test(backend)) return;
-			const node = document.getElementById("knowledge-status");
-			const label = document.getElementById("knowledge-status-text");
-			// 当前没有独立健康接口，只根据真实知识库检索事件报告状态。
-			if (event.type === "tool_started") {
-				node.dataset.state = "checking";
-				label.textContent = "知识库 · 检索中";
-			} else if (event.type === "tool_completed") {
-				const failed = payload.isError || payload.status === "failed";
-				const degraded = payload.status === "degraded" || payload.warningCode;
-				node.dataset.state = failed ? "offline" : degraded ? "degraded" : "connected";
-				label.textContent = failed ? "知识库 · 检索失败" : degraded ? "知识库 · 服务降级" : "知识库 · 检索正常";
-			}
-		}
 	}
 	global.PcbWorkspace = PcbWorkspace;
 })(window);

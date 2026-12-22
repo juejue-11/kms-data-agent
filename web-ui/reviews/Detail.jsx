@@ -17,6 +17,23 @@ function decisionLabel(value) {
 	return DECISION_LABELS[value] || DECISION_LABELS.pending;
 }
 
+function machineSuggestion(task, clauseId) {
+	return (Array.isArray(task?.suggestions) ? task.suggestions : []).find((suggestion) => suggestion.clauseId === clauseId);
+}
+
+function hasMachineException(task, clause) {
+	const suggestion = machineSuggestion(task, clause.id);
+	return ["difference", "missing"].includes(suggestion?.decision);
+}
+
+function isPriorityClause(task, clause) {
+	const suggestion = machineSuggestion(task, clause.id);
+	if (clause.decision === "difference" || clause.decision === "missing") return true;
+	if (suggestion?.decision === "difference" || suggestion?.decision === "missing") return true;
+	if (clause.decision === "pending" && suggestion?.decision === "match") return false;
+	return clause.decision !== "match";
+}
+
 // 所有编辑都通过同一入口回写任务，保留未编辑字段，保存时由服务器更新版本。
 function updateTask(task, onChange, patch) {
 	onChange?.({
@@ -25,7 +42,34 @@ function updateTask(task, onChange, patch) {
 	});
 }
 
-function ClauseRail({ clauses, selectedId, onSelect }) {
+function ClauseRail({ task, clauses, selectedId, onSelect }) {
+	const priority = clauses
+		.filter((clause) => isPriorityClause(task, clause))
+		.sort((left, right) => {
+			const rank = (clause) => {
+				const machineDecision = machineSuggestion(task, clause.id)?.decision;
+				if (clause.decision === "difference" || machineDecision === "difference") return 0;
+				if (clause.decision === "missing" || machineDecision === "missing") return 1;
+				if (clause.decision === "pending") return 2;
+				return 3;
+			};
+			return rank(left) - rank(right);
+		});
+	const matches = clauses.filter((clause) => !isPriorityClause(task, clause));
+	const renderItem = (clause) => (
+		<button
+			className={"mk-review-clause-item" + (clause.id === selectedId ? " is-active" : "")}
+			key={clause.id}
+			type="button"
+			onClick={() => onSelect(clause.id)}
+		>
+			<span>
+				{hasMachineException(task, clause) && <i className="mk-review-machine-dot" aria-label="机器提示异常" />}
+				{text(clause.item) || "未命名条款"}
+			</span>
+			<em className={"is-" + (clause.decision || "pending")}>{decisionLabel(clause.decision)}</em>
+		</button>
+	);
 	return (
 		<aside className="mk-review-clause-rail" aria-label="评审条款">
 			<div className="mk-review-rail-heading">
@@ -33,19 +77,22 @@ function ClauseRail({ clauses, selectedId, onSelect }) {
 				<span>{clauses.length}</span>
 			</div>
 			{clauses.length ? (
-				<div className="mk-review-clause-list">
-					{clauses.map((clause) => (
-						<button
-							className={"mk-review-clause-item" + (clause.id === selectedId ? " is-active" : "")}
-							key={clause.id}
-							type="button"
-							onClick={() => onSelect(clause.id)}
-						>
-							<span>{text(clause.item) || "未命名条款"}</span>
-							<em className={"is-" + (clause.decision || "pending")}>{decisionLabel(clause.decision)}</em>
-						</button>
-					))}
-				</div>
+				<>
+					<div className="mk-review-rail-section">
+						<span>优先处理</span>
+						<strong>{priority.length}</strong>
+					</div>
+					<div className="mk-review-clause-list">{priority.map(renderItem)}</div>
+					{matches.length ? (
+						<details className="mk-review-match-group">
+							<summary>
+								<span>一致条款</span>
+								<em>{matches.length}</em>
+							</summary>
+							<div className="mk-review-clause-list">{matches.map(renderItem)}</div>
+						</details>
+					) : null}
+				</>
 			) : (
 				<div className="mk-review-empty-rail">暂无评审条款</div>
 			)}
@@ -70,21 +117,103 @@ function DecisionPicker({ value, onChange }) {
 	);
 }
 
-function CompareView({ task, onChange }) {
+function MachineSuggestion({ suggestion }) {
+	return (
+		<section className="mk-review-machine-suggestion" aria-label="机器建议">
+			<div className="mk-review-machine-heading">
+				<strong>机器建议</strong>
+				<span>仅供人工核对</span>
+			</div>
+			{suggestion ? (
+				<div className="mk-review-machine-grid">
+					<div>
+						<span>机器结论</span>
+						<strong>{decisionLabel(suggestion.decision)}</strong>
+					</div>
+					<div>
+						<span>风险</span>
+						<strong>{text(suggestion.risk) || "未给出"}</strong>
+					</div>
+					<div>
+						<span>建议动作</span>
+						<strong>{text(suggestion.action) || "未给出"}</strong>
+					</div>
+					<div>
+						<span>证据</span>
+						<p>{text(suggestion.evidence) || "未给出"}</p>
+					</div>
+				</div>
+			) : (
+				<p className="mk-review-no-suggestion">点击「开始智能审查」获取建议。</p>
+			)}
+		</section>
+	);
+}
+
+function AgentQuestion({ onAsk, busy }) {
+	const [question, setQuestion] = React.useState("");
+	const [answer, setAnswer] = React.useState("");
+
+	async function submit() {
+		const value = question.trim();
+		if (!value || busy) return;
+		const result = await onAsk?.(value);
+		if (result?.answer) {
+			setAnswer(result.answer);
+			setQuestion("");
+		}
+	}
+
+	return (
+		<section className="mk-review-agent-question" aria-label="追问 Agent">
+			<div className="mk-review-machine-heading">
+				<strong>追问 Agent</strong>
+
+			</div>
+			<div className="mk-review-agent-question-row">
+				<Input.TextArea
+					value={question}
+					maxLength={1000}
+					autoSize={{ minRows: 2, maxRows: 5 }}
+					placeholder="例如：这条差异需要补哪份受控原件？"
+					onChange={(event) => setQuestion(event.target.value)}
+					onPressEnter={(event) => {
+						if (event.ctrlKey || event.metaKey) {
+							event.preventDefault();
+							void submit();
+						}
+					}}
+				/>
+				<Button type="primary" loading={busy} disabled={!question.trim()} onClick={submit}>
+					发送
+				</Button>
+			</div>
+			{answer ? <div className="mk-review-agent-answer">{answer}</div> : null}
+		</section>
+	);
+}
+
+function CompareView({ task, onChange, onAsk, busy }) {
 	const clauses = Array.isArray(task?.clauses) ? task.clauses : [];
-	const [selectedId, setSelectedId] = React.useState(clauses[0]?.id);
+	const firstPriority = clauses.find(c=>hasMachineException(task,c)) || clauses.find((clause) => isPriorityClause(task, clause)) || clauses[0];
+	const [selectedId, setSelectedId] = React.useState(firstPriority?.id);
 	const selected = clauses.find((clause) => clause.id === selectedId) || clauses[0];
 
 	React.useEffect(() => {
-		if (!clauses.some((clause) => clause.id === selectedId)) setSelectedId(clauses[0]?.id);
-	}, [clauses, selectedId]);
+		if (!clauses.some((clause) => clause.id === selectedId)) {
+			setSelectedId(clauses.find((clause) => isPriorityClause(task, clause))?.id || clauses[0]?.id);
+		}
+	}, [clauses, selectedId, task]);
 
 	if (!selected) {
 		return (
-			<section className="mk-review-empty-state" aria-label="条款识别结果">
-				<h2>暂无评审条款</h2>
-				<p>请先完成条款识别。</p>
-			</section>
+			<>
+				<section className="mk-review-empty-state" aria-label="条款识别结果">
+					<h2>暂无评审条款</h2>
+					<p>请先完成条款识别。</p>
+				</section>
+				<AgentQuestion onAsk={onAsk} busy={busy} />
+			</>
 		);
 	}
 
@@ -95,7 +224,7 @@ function CompareView({ task, onChange }) {
 
 	return (
 		<div className="mk-review-compare-layout">
-			<ClauseRail clauses={clauses} selectedId={selected.id} onSelect={setSelectedId} />
+			<ClauseRail task={task} clauses={clauses} selectedId={selected.id} onSelect={setSelectedId} />
 			<section className="mk-review-compare-panel" aria-label={text(selected.item) || "条款复核"}>
 				<div className="mk-review-compare-values">
 					<div className="mk-review-value-block">
@@ -132,6 +261,8 @@ function CompareView({ task, onChange }) {
 						/>
 					</div>
 				</div>
+				<MachineSuggestion suggestion={machineSuggestion(task, selected.id)} />
+				<AgentQuestion onAsk={onAsk} busy={busy} />
 			</section>
 		</div>
 	);
@@ -298,10 +429,17 @@ function ControlsView({ task, onChange }) {
 	);
 }
 
-export function Detail({ task = {}, step = "compare", onChange }) {
+export function Detail({ task = {}, step = "compare", onChange, onAsk, busy }) {
 	return (
 		<div className="mk-review-detail">
-			{step === "controls" ? <ControlsView task={task} onChange={onChange} /> : <CompareView task={task} onChange={onChange} />}
+			{step === "controls" ? (
+				<>
+					<ControlsView task={task} onChange={onChange} />
+					<AgentQuestion onAsk={onAsk} busy={busy} />
+				</>
+			) : (
+				<CompareView task={task} onChange={onChange} onAsk={onAsk} busy={busy} />
+			)}
 		</div>
 	);
 }

@@ -244,6 +244,7 @@ test("标准比对通过会话 HTTP 和 SSE 返回差异及可回查依据，重
 		const { sessionId } = (await created.json()) as { sessionId: string };
 		const sessionPath = `${base}/api/sessions/${sessionId}`;
 		const input = {
+			process: "外层图形",
 			requestId: randomUUID(),
 			message: "TEST-01 外层线路最小线宽 0.122 mm，最小线距 0.070 mm，成品线宽公差 ±15% 或 ±2 mil 取小。",
 			capability: "standard_comparison",
@@ -278,6 +279,7 @@ test("标准比对通过会话 HTTP 和 SSE 返回差异及可回查依据，重
 		};
 		env.harness.setResponses([
 			(context) => {
+				assert.match(JSON.stringify(context), /本轮用户选择的发生工序为外层图形/);
 				assert.match(JSON.stringify(context), /standard-comparison/);
 				assert.equal(
 					context.messages
@@ -295,7 +297,7 @@ test("标准比对通过会话 HTTP 和 SSE 返回差异及可回查依据，重
 			),
 		]);
 		const headers = { Cookie: cookie, "Content-Type": "application/json", Accept: "text/event-stream" };
-		const submit = (body: { requestId: string; message: string; capability?: unknown }) =>
+		const submit = (body: { requestId: string; message: string; capability?: unknown; process?: unknown }) =>
 			fetch(`${sessionPath}/messages`, { method: "POST", headers, body: JSON.stringify(body) });
 		const response = await submit(input);
 		assert.equal(response.status, 200);
@@ -308,6 +310,11 @@ test("标准比对通过会话 HTTP 和 SSE 返回差异及可回查依据，重
 		const result = events.find((event) => event.type === "request_finished")?.payload as RequestResult | undefined;
 		assert.ok(result);
 		assert.equal(result.status, "succeeded", result.errorCode);
+		assert.equal(result.process, input.process);
+		assert.equal(result.knowledge?.status, "matched");
+		assert.equal(result.knowledge?.hits, 1);
+		assert.deepEqual(result.citedKnowledgeIds, [reference.evidenceId]);
+		assert.deepEqual(events.filter((event) => event.type === "knowledge_snapshot").at(-1)?.payload, result.knowledge);
 		assert.equal(result.capability, "standard_comparison");
 		assert.deepEqual(result.standardComparison, comparison);
 		assert.doesNotMatch(result.reply, /```standard-comparison/);
@@ -321,12 +328,21 @@ test("标准比对通过会话 HTTP 和 SSE 返回差异及可回查依据，重
 		env.service.reap(Date.now() + 1_000_000);
 		const history = await get("messages");
 		const { messages } = (await history.json()) as {
-			messages: { role: string; content: string; capability?: string; standardComparison?: unknown }[];
+			messages: {
+				role: string;
+				content: string;
+				process?: string;
+				knowledge?: RequestResult["knowledge"];
+				capability?: string;
+				standardComparison?: unknown;
+			}[];
 		};
 		assert.deepEqual(
 			messages.map((message) => message.capability),
 			[input.capability, input.capability],
 		);
+		assert.equal(messages[0]?.process, input.process);
+		assert.deepEqual(messages[1]?.knowledge, result.knowledge);
 		assert.equal(messages[0]?.content, input.message);
 		assert.equal(messages[1]?.content, result.reply);
 		assert.deepEqual(messages[1]?.standardComparison, comparison);
@@ -334,6 +350,8 @@ test("标准比对通过会话 HTTP 和 SSE 返回差异及可回查依据，重
 		assert.equal(preview.status, 200);
 		assert.equal(((await preview.json()) as { text: string }).text, reference.text);
 
+		assert.equal((await submit({ ...input, process: "钻孔" })).status, 409);
+		assert.equal((await submit({ ...input, requestId: randomUUID(), process: "非法工序" })).status, 400);
 		const replay = await submit(input);
 		assert.equal(replay.status, 200);
 		assert.equal(env.harness.faux.state.callCount, 2);
@@ -690,6 +708,39 @@ test("request deadline cancels a native model call and records a stable timeout 
 		assert.equal(result.errorCode, "REQUEST_TIMEOUT");
 		env.harness.setResponses([fauxAssistantMessage("超时后可继续")]);
 		assert.equal((await env.run(sessionId, "重新提问")).status, "succeeded");
+	} finally {
+		await env.cleanup();
+	}
+});
+
+test("聊天附件参与分析，历史仅展示问题和文件名，同一请求不能替换文件", async () => {
+	const env = await setup();
+	try {
+		const { sessionId } = env.service.create("owner");
+		const message = "核对线宽";
+		const attachment = { name: "测量.csv", base64: Buffer.from("线宽,单位\n0.127,mm").toString("base64") };
+		const input = { requestId: randomUUID(), message, attachments: [attachment] };
+		env.harness.setResponses([
+			(context) => {
+				assert.match(context.messages.map(getMessageText).join("\n"), /0\.127/);
+				return fauxAssistantMessage("收到测量值");
+			},
+		]);
+		const submission = env.service.submit("owner", sessionId, input);
+		const result = await submission.done!;
+		assert.equal(result.status, "succeeded");
+		const history = env.service.messages("owner", sessionId).messages;
+		assert.equal(history[0]?.content, message);
+		assert.deepEqual(history[0]?.attachments, [attachment.name]);
+		assert.equal(env.service.submit("owner", sessionId, input).duplicate, true);
+		assert.throws(
+			() => env.service.submit("owner", sessionId, { ...input, attachments: [{ ...attachment, base64: "YWJj" }] }),
+			{ code: "REQUEST_ID_CONFLICT" },
+		);
+		assert.throws(
+			() => env.service.submit("owner", sessionId, { ...input, attachments: Array(4).fill(attachment) }),
+			{ code: "INVALID_INPUT" },
+		);
 	} finally {
 		await env.cleanup();
 	}

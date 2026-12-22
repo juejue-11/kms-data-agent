@@ -10,9 +10,11 @@ import { searchCaseAttachments } from "../cases/case-query.ts";
 import { CaseStore } from "../cases/case-store.ts";
 import { listPptxPageMedia, readPptxPageMedia } from "../cases/pptx-media.ts";
 import { createPdfReport, createPptxReport } from "../cases/report-export.ts";
-import type { CaseHypothesis, ComplaintCase } from "../cases/types.ts";
+import { writeReportDraft } from "../cases/report-writing.ts";
+import type { CaseHypothesis, ComplaintCase, ReportImage } from "../cases/types.ts";
 import { repositoryRoot } from "../config.ts";
 import { AppError, isTerminal } from "../contracts/protocol.ts";
+import { reviewAction } from "../reviews/actions.ts";
 import { ReviewStore } from "../reviews/store.ts";
 import { checkOrigin, createIdentity } from "./identity.ts";
 import { eventStream } from "./stream.ts";
@@ -248,7 +250,18 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 				return;
 			}
 			if (parts.length === 3 && request.method === "PATCH") {
-				json(response, 200, reviews.update(ownerId, parts[2], await body(request, 512 * 1024)));
+				json(response, 200, reviews.update(ownerId, parts[2], await body(request, 4 * 1024 * 1024)));
+				return;
+			}
+			if (parts.length === 3 && request.method === "DELETE") {
+				reviews.remove(ownerId, parts[2], (await body(request)).revision);
+				json(response, 200, { ok: true });
+				return;
+			}
+			// 上传和智能审查共用任务身份及版本校验，正文仍由服务端解析。
+			if (parts.length === 4 && request.method === "POST") {
+				const input = await body(request, parts[3] === "upload" ? 12 * 1024 * 1024 : 70000);
+				json(response, 200, await reviewAction(service, reviews, ownerId, parts[2], parts[3], input));
 				return;
 			}
 			throw new AppError("NOT_FOUND", 404);
@@ -264,6 +277,77 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 			}
 			const caseId = parts[2];
 			if (!caseId) throw new AppError("CASE_NOT_FOUND", 404);
+			// 只从当前用户、当前案件的原件取图，客户端不能指定本地路径或外部地址。
+			const loadImage = (image: ReportImage) => {
+				const attachment = cases.attachmentBytes(ownerId, caseId, image.attachmentId);
+				const media = readPptxPageMedia(attachment.bytes, image.page, image.name);
+				if (!media) throw new AppError("ATTACHMENT_NOT_FOUND", 404, "报告图片不存在，请重新选择原件图片");
+				return Buffer.from(media.bytes);
+			};
+			if (parts.length === 4 && parts[3] === "report-draft" && request.method === "POST") {
+				json(
+					response,
+					200,
+					await writeReportDraft(service, ownerId, cases.get(ownerId, caseId), await body(request)),
+				);
+				return;
+			}
+			if (parts.length === 4 && parts[3] === "reports" && request.method === "POST") {
+				const current = cases.get(ownerId, caseId);
+				const input = await body(request, 512 * 1024);
+				if (input.updatedAt !== current.updatedAt)
+					throw new AppError("INVALID_INPUT", 409, "案件已更新，请刷新后核对报告");
+				const { title, reportType, sections, sources, internalNotes } = input;
+				if (
+					typeof reportType !== "string" ||
+					!["initial", "analysis", "8d"].includes(reportType) ||
+					!Array.isArray(sections) ||
+					sections.length !== (reportType === "initial" ? 4 : reportType === "analysis" ? 5 : 8)
+				)
+					throw new AppError("INVALID_INPUT", 400, "报告类型与章节不匹配");
+				const images = sections.flatMap((section) => section?.images ?? []);
+				if (images.length > 12) throw new AppError("INVALID_INPUT", 400, "每份报告最多使用 12 张图片");
+				for (const image of images) {
+					if (
+						!image ||
+						typeof image.attachmentId !== "string" ||
+						!Number.isSafeInteger(image.page) ||
+						typeof image.name !== "string"
+					)
+						throw new AppError("INVALID_INPUT", 400, "请检查图片来源");
+					loadImage(image);
+				}
+				const { number, customer, part, customerPart, batch, stage, closure, measured, spec, quantity } = current;
+				const report = {
+					id: randomUUID(),
+					createdAt: new Date().toISOString(),
+					title,
+					reportType,
+					sections,
+					sources,
+					internalNotes,
+					status: "已保存",
+					caseSnapshot: {
+						number,
+						customer,
+						part,
+						customerPart,
+						batch,
+						stage,
+						closure,
+						measured,
+						spec,
+						quantity,
+						title: current.title,
+					},
+				};
+				json(
+					response,
+					201,
+					cases.update(ownerId, caseId, { updatedAt: current.updatedAt, reports: [...current.reports, report] }),
+				);
+				return;
+			}
 			if (parts.length === 4 && parts[3] === "query" && request.method === "POST") {
 				const record = cases.get(ownerId, caseId);
 				json(response, 200, searchCaseAttachments(record, { ...(await body(request)), scope: "case" }));
@@ -329,10 +413,15 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 				if (!report) throw new AppError("REPORT_NOT_FOUND", 404);
 				const bytes =
 					format === "pdf"
-						? await createPdfReport(report, current, {
-								hideInternal: url.searchParams.get("hideInternal") === "true",
-							})
-						: await createPptxReport(report);
+						? await createPdfReport(
+								report,
+								current,
+								{
+									hideInternal: url.searchParams.get("hideInternal") === "true",
+								},
+								loadImage,
+							)
+						: await createPptxReport(report, loadImage);
 				const exportEntry = cases.saveReportExport(ownerId, caseId, report.id, format, bytes);
 				response.writeHead(200, {
 					"Content-Type":
@@ -429,11 +518,13 @@ export function createHttpServer(service: AgentService, dataDir: string, cases =
 				return;
 			}
 			if (request.method === "POST") {
-				const input = await body(request);
+				const input = await body(request, 12 * 1024 * 1024);
 				const submission = service.submit(ownerId, sessionId, {
 					requestId: input.requestId,
 					message: input.message,
 					capability: input.capability,
+					process: input.process,
+					attachments: input.attachments,
 				});
 				if (submission.duplicate) {
 					// 相同请求只返回已有状态，即使客户端期望 SSE 也不重复启动生成。

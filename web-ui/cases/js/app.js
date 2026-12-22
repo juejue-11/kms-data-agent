@@ -1,5 +1,6 @@
 import { graphCases } from "./graph-data.js";
-import { attachmentKind, e, icon, renderCaseForm, renderPanel, reportChecks } from "./panels.js";
+import { attachmentKind, e, icon, renderCaseForm, renderPanel } from "./panels.js";
+import { bindEditor } from "./report-editor.js";
 import { isClosed, needsVerification, phaseIndex, phases, stageName } from "./workflow.js";
 
 // 页面状态只缓存当前视图，案件本身始终从同一个所有者隔离的服务端接口读取。
@@ -43,7 +44,7 @@ const state = {
 	queryFrom: "",
 	queryTo: "",
 	reportId: null,
-	hideInternal: false,
+	hideInternal: true,
 	activityExpanded: false,
 	knowledgeQuery: "",
 	knowledgeStatus: "",
@@ -501,6 +502,7 @@ async function renderGraph(version) {
 }
 
 function render() {
+	state.editorAbort?.abort();
 	graphVersion++;
 	unmountGraph?.();
 	unmountGraph = undefined;
@@ -541,6 +543,10 @@ function render() {
 	root.innerHTML =
 		renderPanel(state.current, state.tab, state) +
 		(state.formHtml || (state.form ? renderCaseForm(state.form, state.current, state.formPayload) : ""));
+	if (state.tab === "reports") {
+		state.editorAbort = new AbortController();
+		bindEditor(root, state, { api, notify, render, downloadReport, e });
+	}
 	const media = root.querySelector("[data-source-images]");
 	if (media) void loadSourceImages(media, state.current);
 	const sourceSelect = root.querySelector('form[data-form="query"] select[name="source"]');
@@ -725,59 +731,6 @@ function inputValues(form) {
 	return Object.fromEntries(new FormData(form).entries());
 }
 
-// 从当前案件生成 8D 报告版本，保存章节、来源与快照。
-async function createReportFromValues(record, values) {
-	const sections = [
-		"D1 组建团队",
-		"D2 问题描述",
-		"D3 临时围堵",
-		"D4 根因分析",
-		"D5 纠正措施",
-		"D6 效果验证",
-		"D7 预防再发",
-		"D8 结案",
-	].map((title, index) => ({
-		title,
-		text: values[`section_${index}`] || "",
-	}));
-	const sources =
-		values.includeSources === "no"
-			? []
-			: (record.evidence || [])
-					.filter((item) => item.status === "confirmed")
-					.map(({ id, title, source, location }) => ({ id, title, source, location }));
-	const report = {
-		id: newId(),
-		title: values.title,
-		createdAt: new Date().toISOString(),
-		status: "已保存",
-		sections,
-		sources,
-		internalNotes: reportChecks(record),
-		caseSnapshot: {
-			number: record.number,
-			title: record.title,
-			customer: record.customer,
-			part: record.part,
-			customerPart: record.customerPart || "",
-			batch: record.batch || "",
-			quantity: record.quantity ?? null,
-			quantityTotal: record.quantityTotal ?? null,
-			defectRate: record.defectRate || "",
-			severity: record.severity || "",
-			productionDate: record.productionDate || "",
-			productionDateStatus: record.productionDateStatus || "confirmed",
-			stage: record.stage,
-			closure: structuredClone(record.closure || {}),
-		},
-	};
-	await api(`/api/cases/${encodeURIComponent(record.id)}`, {
-		method: "PATCH",
-		body: JSON.stringify({ reports: [...(record.reports || []), report] }),
-	});
-	return report;
-}
-
 async function submit(form) {
 	const values = inputValues(form);
 	if (form.dataset.form === "new-case") {
@@ -957,15 +910,6 @@ async function submit(form) {
 			render();
 		}
 	}
-	if (form.dataset.form === "report") {
-		const report = await createReportFromValues(state.current, values);
-		state.reportId = report.id;
-		state.form = "";
-		await refresh(state.current.id);
-		setRoute("reports", state.current.id);
-		render();
-		return notify("报告已保存");
-	}
 }
 
 function setBusy(value) {
@@ -1092,7 +1036,7 @@ async function downloadReport(reportId, format, caseId = state.current?.id) {
 		.slice(0, 100)}.${format}`;
 	link.click();
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
-	// 全局报告中心导出后刷新列表，让导出次数与格式立即反映真实记录。
+	// 导出成功后读取服务端保存的文件历史。
 	if (state.current?.id === caseId) await refresh(caseId);
 	else {
 		await loadCases();
@@ -1286,7 +1230,7 @@ root.addEventListener("click", async (event) => {
 			setRoute("query", state.current.id);
 			return render();
 		}
-		if (action === "open-report-form") return openForm("report");
+
 		if (action === "open-closure-form") return openForm("closure");
 		if (action === "open-cause-form") return openCauseForm();
 		if (action === "open-link-evidence-form") return openLinkForm(actionNode.dataset.evidenceId);
@@ -1340,43 +1284,6 @@ root.addEventListener("click", async (event) => {
 				notify("复制失败，请手动选择文件名", true);
 			}
 			return;
-		}
-		if (action === "select-report") {
-			// 空值代表切回实时草稿，保存版本仍从服务端记录中选择。
-			state.reportId = actionNode.dataset.reportId || null;
-			return render();
-		}
-		if (action === "jump-report") {
-			actionNode.closest("[popover]")?.hidePopover();
-			// 在预览画布内滚动定位，避免整页滚动破坏一屏布局。
-			const canvas = root.querySelector("[data-report-canvas]");
-			const target = root.querySelector(`#report-sec-${actionNode.dataset.section}`);
-			if (canvas && target) {
-				const top = target.getBoundingClientRect().top - canvas.getBoundingClientRect().top + canvas.scrollTop - 8;
-				canvas.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-			}
-			for (const item of root.querySelectorAll(".report-toc-item")) {
-				const active = item === actionNode;
-				item.classList.toggle("is-active", active);
-				if (active) item.setAttribute("aria-current", "step");
-				else item.removeAttribute("aria-current");
-			}
-			return;
-		}
-		if (action === "toggle-report-tags") {
-			state.hideInternal = !state.hideInternal;
-			actionNode.classList.toggle("is-on", state.hideInternal);
-			actionNode.setAttribute("aria-checked", String(state.hideInternal));
-			root.querySelector("[data-report-paper]")?.classList.toggle("hide-internal", state.hideInternal);
-			return;
-		}
-		if (action === "export-report") {
-			if (!actionNode.dataset.reportId) return notify("请先生成并保存报告版本", true);
-			return downloadReport(
-				actionNode.dataset.reportId,
-				actionNode.dataset.format,
-				actionNode.dataset.caseId || state.current?.id,
-			);
 		}
 		if (action === "view-attachment") return openAttachment(actionNode.dataset.attachmentId);
 		if (action === "confirm-evidence") return confirmEvidence(actionNode.dataset.evidenceId);

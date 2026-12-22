@@ -47,7 +47,15 @@ export interface CaseAction {
 	[key: string]: unknown;
 }
 
+export interface ReportImage {
+	attachmentId: string;
+	page: number;
+	name: string;
+	caption: string;
+}
+
 export interface CaseReportSection {
+	images?: ReportImage[];
 	title: string;
 	text: string;
 }
@@ -68,6 +76,7 @@ export interface CaseReportExport {
 }
 
 export interface CaseReport {
+	reportType?: "initial" | "analysis" | "8d";
 	id: string;
 	title: string;
 	createdAt: string;

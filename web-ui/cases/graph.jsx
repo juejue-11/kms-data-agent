@@ -194,3 +194,4 @@ export function mountChatActions(element, onCreate) {
 		</ConfigProvider>,
 	);
 }
+export { mountAssistantTools } from "../AssistantTools.jsx";

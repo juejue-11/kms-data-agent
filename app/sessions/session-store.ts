@@ -12,7 +12,10 @@ import {
 import { dirname, join } from "node:path";
 import {
 	AppError,
+	isProcess,
 	isRequestCapability,
+	type KnowledgeSummary,
+	type ProcessName,
 	type RequestCapability,
 	type RequestStatus,
 	requireId,
@@ -44,6 +47,10 @@ export interface RequestMetadata {
 	createdAt: string;
 	updatedAt: string;
 	capability?: RequestCapability;
+	process?: ProcessName;
+	attachmentNames?: string[];
+	questionLength?: number;
+	knowledge?: KnowledgeSummary;
 	startEntryId?: string;
 	answerEntryId?: string;
 	errorCode?: string;
@@ -124,6 +131,7 @@ export class SessionStore {
 				value.requestId !== requestId ||
 				!["accepted", "running", "succeeded", "failed", "cancelled", "interrupted"].includes(value.status) ||
 				!/^[a-f0-9]{64}$/.test(value.messageHash) ||
+				(value.process !== undefined && !isProcess(value.process)) ||
 				(value.capability !== undefined && !isRequestCapability(value.capability))
 			)
 				throw new Error("Invalid request");

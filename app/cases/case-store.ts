@@ -272,9 +272,22 @@ function validateReport(value: unknown, index: number): CaseReport {
 	const raw = ensurePlainObject(value, `reports[${index}]`);
 	if (!Array.isArray(raw.sections) || !Array.isArray(raw.sources))
 		throw new AppError("INVALID_INPUT", 400, "报告章节或来源格式不正确");
+	if (raw.reportType !== undefined && !["initial", "analysis", "8d"].includes(String(raw.reportType)))
+		throw new AppError("INVALID_INPUT", 400, "报告类型无效");
 	const sections: CaseReportSection[] = raw.sections.map((item, sectionIndex) => {
 		const section = ensurePlainObject(item, `reports[${index}].sections[${sectionIndex}]`);
 		return {
+			images: Array.isArray(section.images)
+				? section.images.map((entry) => {
+						const image = ensurePlainObject(entry, "报告图片");
+						return {
+							attachmentId: text(image.attachmentId, "来源附件", true, 100),
+							page: integer(image.page, "来源页码"),
+							name: text(image.name, "图片名称", true, 200),
+							caption: text(image.caption, "图注", false, 300),
+						};
+					})
+				: undefined,
 			title: text(section.title, "报告章节标题", true, 200),
 			text: text(section.text, "报告章节内容", false, 10000),
 		};
@@ -302,17 +315,14 @@ function validateReport(value: unknown, index: number): CaseReport {
 				};
 			})
 		: [];
-	return Object.assign(
-		{
-			id: text(raw.id, `reports[${index}].id`, true, 100),
-			title: text(raw.title, `reports[${index}].title`, true, 300),
-			createdAt: dateText(raw.createdAt, `reports[${index}].createdAt`, new Date().toISOString()),
-			sections,
-			sources,
-			exports,
-		},
-		raw,
-	);
+	return Object.assign(raw, {
+		id: text(raw.id, `reports[${index}].id`, true, 100),
+		title: text(raw.title, `reports[${index}].title`, true, 300),
+		createdAt: dateText(raw.createdAt, `reports[${index}].createdAt`, new Date().toISOString()),
+		sections,
+		sources,
+		exports,
+	});
 }
 
 function validateActivity(value: unknown, index: number): CaseActivity {

@@ -10,8 +10,10 @@ import type { AppConfig } from "../config.ts";
 import {
 	AppError,
 	type BusinessEvent,
+	isProcess,
 	isRequestCapability,
 	isTerminal,
+	processes,
 	type RequestCapability,
 	type RequestResult,
 	requireId,
@@ -28,6 +30,8 @@ import {
 	SessionStore,
 } from "../sessions/session-store.ts";
 import type { RetrievalPolicy } from "../tools/retrieval-policy.ts";
+import { chatFiles, readChatFiles } from "./chat-files.ts";
+import { endKnowledge, KnowledgeTracker } from "./knowledge-tracker.ts";
 import { parseStandardComparisonReply, STANDARD_COMPARISON_INSTRUCTIONS } from "./standard-comparison.ts";
 
 const caseRecordTool = "search_case_records";
@@ -65,6 +69,8 @@ interface ActiveRun {
 	listeners: Set<(event: BusinessEvent) => void>;
 	sequence: number;
 	compactionFailed?: boolean;
+	usage?: RequestResult["usage"];
+	model?: string;
 	done: Promise<RequestResult>;
 	resolve: (result: RequestResult) => void;
 }
@@ -147,7 +153,7 @@ export class AgentService {
 		const all = this.store.listSessions(ownerId).filter((metadata) => !this.deletionPromises.has(metadata.sessionId));
 		const index = before ? all.findIndex((item) => item.sessionId === requireId(before)) + 1 : 0;
 		const sessions = all.slice(index, index + limit).map((metadata) => this.describe(metadata));
-		return { sessions, nextCursor: index + limit < all.length ? sessions.at(-1)?.sessionId : undefined };
+		return { processes, sessions, nextCursor: index + limit < all.length ? sessions.at(-1)?.sessionId : undefined };
 	}
 	// 读取单个会话的轻量状态，不为查询强制初始化 Pi AgentSession。
 	get(ownerId: string, sessionId: string) {
@@ -242,7 +248,11 @@ export class AgentService {
 	private createRequestContextExtension(metadata: SessionMetadata): ExtensionFactory {
 		return (pi) => {
 			pi.on("before_agent_start", (event) => {
-				const capability = this.active.get(metadata.sessionId)?.metadata.capability;
+				const { capability, process } = this.active.get(metadata.sessionId)?.metadata ?? {};
+				// 工序仅约束本轮推理，保持用户消息、标题和客户标准原文不变。
+				if (process)
+					event.systemPromptOptions.sections.pcb_process = `本轮用户选择的发生工序为${process}。结合该工序检索和排查，工序选择不代表根因已确定。`;
+				else delete event.systemPromptOptions.sections.pcb_process;
 				if (capability === "standard_comparison")
 					event.systemPromptOptions.sections.standard_comparison = STANDARD_COMPARISON_INSTRUCTIONS;
 				else delete event.systemPromptOptions.sections.standard_comparison;
@@ -384,6 +394,10 @@ export class AgentService {
 			content: string;
 			status?: string;
 			capability?: RequestResult["capability"];
+			process?: RequestResult["process"];
+			attachments?: string[];
+			knowledge?: RequestResult["knowledge"];
+			citedKnowledgeIds?: string[];
 			sources?: RequestResult["sources"];
 			citationValidation?: RequestResult["citationValidation"];
 			standardComparison?: RequestResult["standardComparison"];
@@ -405,9 +419,12 @@ export class AgentService {
 					entryId: entry.id,
 					requestId,
 					role: "user",
-					content: textOf(message),
+					content: textOf(message).slice(0, request?.questionLength),
 					status: request?.status,
 					capability: request?.capability,
+					process: request?.process,
+					attachments: request?.attachmentNames,
+					knowledge: request?.knowledge,
 				});
 			}
 			if (message.role === "assistant") {
@@ -421,10 +438,13 @@ export class AgentService {
 						role: "assistant",
 						content: result.reply,
 						status: request.status,
-						model: `${message.provider}/${message.model}`,
+						model: result.model,
 						usage: result.usage,
 						elapsedMs: requestElapsedMs(request),
 						capability: result.capability,
+						process: result.process,
+						knowledge: result.knowledge,
+						citedKnowledgeIds: result.citedKnowledgeIds,
 						sources: result.sources,
 						citationValidation: result.citationValidation,
 						standardComparison: result.standardComparison,
@@ -435,7 +455,10 @@ export class AgentService {
 		const end = before ? messages.findIndex((message) => message.entryId === before) : messages.length;
 		if (end < 0) throw new AppError("INVALID_INPUT", 400);
 		const start = Math.max(0, end - limit);
-		return { messages: messages.slice(start, end), nextCursor: start > 0 ? messages[start]?.entryId : undefined };
+		return {
+			messages: messages.slice(start, end),
+			nextCursor: start > 0 ? messages[start]?.entryId : undefined,
+		};
 	}
 	// 查询单个请求；进程重启后，仍未结束且没有活动执行体的请求会先进入恢复流程。
 	request(ownerId: string, sessionId: string, requestId: string): RequestResult {
@@ -446,6 +469,14 @@ export class AgentService {
 		if (!request) throw new AppError("REQUEST_NOT_FOUND", 404);
 		if (!isTerminal(request.status) && this.active.get(sessionId)?.metadata.requestId !== requestId)
 			this.recover(metadata, request);
+		const active = this.active.get(id);
+		if (active?.metadata.requestId === requestId)
+			return {
+				...this.project(metadata, active.metadata),
+				usage: active.usage,
+				model: active.model,
+				elapsedMs: Math.max(0, Date.now() - Date.parse(active.metadata.createdAt)),
+			};
 		return this.project(metadata, request);
 	}
 	// 用 Pi 中最后一条终态 request_state 恢复元数据；找不到终态时保守标为 interrupted。
@@ -464,12 +495,16 @@ export class AgentService {
 			const saved = state.data as RequestMetadata;
 			Object.assign(request, {
 				status: saved.status,
+				updatedAt: saved.updatedAt,
+				knowledge: endKnowledge(saved.knowledge),
+				process: saved.process,
 				startEntryId: saved.startEntryId,
 				answerEntryId: saved.answerEntryId,
 				errorCode: saved.errorCode,
 			});
 		} else {
 			request.status = "interrupted";
+			request.knowledge = endKnowledge(request.knowledge);
 			request.errorCode = "REQUEST_INTERRUPTED";
 			const branch = manager.getBranch();
 			const start = branch.findIndex(
@@ -493,7 +528,7 @@ export class AgentService {
 				request.answerEntryId = answer?.id;
 			}
 		}
-		request.updatedAt = new Date().toISOString();
+		if (!state) request.updatedAt = new Date().toISOString();
 		this.store.writeRequest(metadata.ownerId, metadata.sessionId, request);
 	}
 	// 将请求元数据和 Pi 分支投影为协议结果，并只统计当前请求边界内的用量。
@@ -507,35 +542,9 @@ export class AgentService {
 		const requestStart = evidenceEntries.findIndex((entry) => entry.id === request.startEntryId);
 		const requestEntries = requestStart >= 0 ? evidenceEntries.slice(requestStart + 1) : [];
 		const rawReply = answer?.type === "message" && answer.message.role === "assistant" ? textOf(answer.message) : "";
-		const usageEntries = request.startEntryId
-			? branch.slice(branch.findIndex((entry) => entry.id === request.startEntryId) + 1)
-			: [];
-		const usage: NonNullable<RequestResult["usage"]> = {
-			input: 0,
-			output: 0,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 0,
-			cost: 0,
-		};
-		for (const entry of usageEntries) {
-			if (
-				entry.type === "custom" &&
-				entry.customType === "pcb.request_state" &&
-				(entry.data as Partial<RequestMetadata>)?.requestId !== request.requestId
-			)
-				break;
-			if (entry.type === "message" && entry.message.role === "assistant") {
-				const current = entry.message.usage;
-				usage.input += current.input;
-				usage.output += current.output;
-				usage.cacheRead += current.cacheRead;
-				usage.cacheWrite += current.cacheWrite;
-				usage.totalTokens += current.totalTokens;
-				usage.cost += current.cost.total;
-			}
-		}
+		const usage = roundUsage(branch, request.startEntryId);
 		const message = answer?.type === "message" && answer.message.role === "assistant" ? answer.message : undefined;
+		const model = message ? `${message.provider}/${message.model}` : undefined;
 		const caseSources = metadata.caseId
 			? [
 					...this.caseSources(metadata.ownerId, metadata.caseId),
@@ -587,12 +596,18 @@ export class AgentService {
 			requestId: request.requestId,
 			status: request.status,
 			reply: parsedReply.reply,
+			process: request.process,
+			knowledge: request.knowledge,
+			citedKnowledgeIds: [...new Set([...citedIds, ...structuredSourceIds])].filter((id) => {
+				const source = sourceById.get(id);
+				return source?.sourceType === "knowledge_base" || source?.sourceType === "local";
+			}),
 			...(request.capability ? { capability: request.capability } : {}),
 			...(standardComparison ? { standardComparison } : {}),
 			sources: [...resultSources.values()],
 			citationValidation: { status: citationStatus, invalidIds },
 			errorCode: request.errorCode,
-			model: message ? `${message.provider}/${message.model}` : undefined,
+			model,
 			usage,
 			elapsedMs: requestElapsedMs(request),
 		};
@@ -601,21 +616,27 @@ export class AgentService {
 	submit(
 		ownerId: string,
 		sessionId: string,
-		input: { requestId: unknown; message: unknown; capability?: unknown },
+		input: { requestId: unknown; message: unknown; capability?: unknown; process?: unknown; attachments?: unknown },
 	): Submission {
 		const id = requireId(sessionId);
 		const requestId = requireId(input.requestId);
-		if (typeof input.message !== "string" || !input.message.trim() || input.message.length > 16000)
-			throw new AppError("INVALID_INPUT", 400);
+		if (typeof input.message !== "string" || input.message.length > 16000) throw new AppError("INVALID_INPUT", 400);
+		const files = chatFiles(input.attachments);
+		const message = input.message.trim() ? input.message : files.length ? "请分析附件内容。" : "";
+		if (!message) throw new AppError("INVALID_INPUT", 400);
+		const process = input.process;
+		if (process !== undefined && !isProcess(process)) throw new AppError("INVALID_INPUT", 400, "请重新选择发生工序");
 		const capability = input.capability === undefined ? undefined : normalizeCapability(input.capability);
 		const metadata = this.store.readSession(ownerId, id);
 		this.ensureAvailable(id);
 		if (metadata.caseId) this.cases.get(ownerId, metadata.caseId);
-		const hashInput = capability ? JSON.stringify({ capability, message: input.message }) : input.message;
-		const hash = createHash("sha256").update(hashInput).digest("hex");
+		const hashInput = capability || process ? JSON.stringify({ capability, process, message }) : message;
+		const digest = createHash("sha256").update(hashInput);
+		for (const file of files) digest.update(JSON.stringify([file.name, file.bytes.length])).update(file.bytes);
+		const hash = digest.digest("hex");
 		const previous = this.store.readRequest(ownerId, id, requestId);
 		if (previous) {
-			if (previous.capability !== capability || previous.messageHash !== hash)
+			if (previous.process !== process || previous.capability !== capability || previous.messageHash !== hash)
 				throw new AppError("REQUEST_ID_CONFLICT", 409);
 			return { duplicate: true, result: this.request(ownerId, id, requestId) };
 		}
@@ -624,7 +645,7 @@ export class AgentService {
 		if (this.active.size >= this.options.config.maxActiveRequests) throw new AppError("SERVICE_BUSY", 429);
 		// 首次受理时立即生成标题并落盘；已有标题表示默认标题或手动标题均已确定。
 		if (!metadata.hasConversation && !metadata.title) {
-			metadata.title = titleFromMessage(input.message);
+			metadata.title = titleFromMessage(input.message.trim() || files.map((file) => file.name).join("、"));
 			metadata.updatedAt = new Date().toISOString();
 			this.store.writeSession(metadata);
 		}
@@ -634,6 +655,9 @@ export class AgentService {
 			schemaVersion: 1,
 			requestId,
 			messageHash: hash,
+			process,
+			...(files.length ? { attachmentNames: files.map((file) => file.name), questionLength: message.length } : {}),
+			knowledge: new KnowledgeTracker().snapshot(),
 			status: "accepted",
 			createdAt: now,
 			updatedAt: now,
@@ -654,11 +678,11 @@ export class AgentService {
 		};
 		this.active.set(id, run);
 		let started = false;
-		const message = input.message;
+
 		const start = () => {
 			if (!started) {
 				started = true;
-				void this.execute(metadata, run, message);
+				void this.execute(metadata, run, message, files);
 			}
 		};
 		queueMicrotask(start);
@@ -773,7 +797,12 @@ export class AgentService {
 		return run.done;
 	}
 	// 执行生命周期：发出开始事件、运行 Pi、记录终态和用量、持久化，再完成等待者。
-	private async execute(metadata: SessionMetadata, run: ActiveRun, message: string): Promise<void> {
+	private async execute(
+		metadata: SessionMetadata,
+		run: ActiveRun,
+		message: string,
+		files: ReturnType<typeof chatFiles>,
+	): Promise<void> {
 		const started = Date.now();
 		const emit = (type: string, payload: unknown) => this.publish(metadata.sessionId, run, type, payload);
 		const timer = setTimeout(() => this.stopRun(run, "REQUEST_TIMEOUT"), this.options.config.requestTimeoutMs);
@@ -782,6 +811,21 @@ export class AgentService {
 		let result: RequestResult;
 		try {
 			emit("request_started", { status: "accepted" });
+			if (files.length) {
+				emit("attachments_reading", {});
+				try {
+					message += await readChatFiles(files, run.controller.signal);
+				} catch (error) {
+					if (!run.stopCode)
+						run.metadata.errorCode =
+							error instanceof AppError && error.code === "CHAT_FILE_TOO_LONG"
+								? error.code
+								: "CHAT_FILE_UNREADABLE";
+					throw error;
+				}
+				run.controller.signal.throwIfAborted();
+				emit("attachments_ready", {});
+			}
 			live = await this.live(metadata);
 			run.session = live.session;
 			run.controller.signal.throwIfAborted();
@@ -789,10 +833,17 @@ export class AgentService {
 			run.metadata.startEntryId = live.manager.appendCustomEntry("pcb.request_state", { ...run.metadata });
 			this.store.writeRequest(metadata.ownerId, metadata.sessionId, run.metadata);
 			const usageManager = live.manager;
+			const tracker = new KnowledgeTracker();
 			const beforeIds = new Set(live.manager.getBranch().map((entry) => entry.id));
 			unsubscribe = live.session.subscribe((event) => {
 				if (event.type === "compaction_start") run.compactionFailed = false;
 				const mapped = adaptPiEvent(event);
+				const knowledge = mapped && tracker.observe(mapped.type, mapped.payload);
+				if (knowledge) {
+					run.metadata.knowledge = knowledge;
+					this.store.writeRequest(metadata.ownerId, metadata.sessionId, run.metadata);
+					emit("knowledge_snapshot", knowledge);
+				}
 				if (event.type === "compaction_end" && run.compactionFailed)
 					emit("context_compacted", { reason: event.reason, status: "failed", errorCode: "COMPACTION_FAILED" });
 				else if (
@@ -809,44 +860,12 @@ export class AgentService {
 					event.message.usage.totalTokens > 0
 				) {
 					const branch = usageManager.getBranch();
-					const startIndex = branch.findIndex((entry) => entry.id === run.metadata.startEntryId);
-					const usage = {
-						input: 0,
-						output: 0,
-						cacheRead: 0,
-						cacheWrite: 0,
-						totalTokens: 0,
-						cost: 0,
-					};
-					const addUsage = (current: typeof event.message.usage) => {
-						usage.input += current.input;
-						usage.output += current.output;
-						usage.cacheRead += current.cacheRead;
-						usage.cacheWrite += current.cacheWrite;
-						usage.totalTokens += current.totalTokens;
-						usage.cost += current.cost.total;
-					};
-					let currentMessagePersisted = false;
-					for (const entry of branch.slice(Math.max(0, startIndex + 1))) {
-						if (entry.type === "custom" && entry.customType === "pcb.request_state") break;
-						if (entry.type === "message" && entry.message.role === "assistant") {
-							addUsage(entry.message.usage);
-							currentMessagePersisted ||= entry.message === event.message;
-						}
-					}
-					if (!currentMessagePersisted) addUsage(event.message.usage);
-					if (usage.totalTokens <= 0) return;
-					emit("usage_snapshot", {
-						model: `${event.message.provider}/${event.message.model}`,
-						usage: {
-							input: usage.input,
-							output: usage.output,
-							cacheRead: usage.cacheRead,
-							cacheWrite: usage.cacheWrite,
-							totalTokens: usage.totalTokens,
-							cost: usage.cost,
-						},
-					});
+
+					const usage = roundUsage(branch, run.metadata.startEntryId, event.message);
+					if (!usage) return;
+					run.usage = usage;
+					run.model = `${event.message.provider}/${event.message.model}`;
+					emit("usage_snapshot", { model: run.model, usage });
 				}
 				if (["tool_execution_end", "compaction_end", "auto_retry_start"].includes(event.type))
 					this.options.log?.({
@@ -899,6 +918,7 @@ export class AgentService {
 					: "failed";
 			run.metadata.errorCode =
 				run.stopCode ??
+				run.metadata.errorCode ??
 				(error instanceof AppError
 					? error.code
 					: error instanceof Error
@@ -919,6 +939,7 @@ export class AgentService {
 		}
 		// 结束时先（若已建立 live 会话）把终态 request_state 写入 Pi 分支，再写请求索引；两步非原子，重启恢复以分支终态快照修复索引。
 		try {
+			run.metadata.knowledge = endKnowledge(run.metadata.knowledge);
 			run.metadata.updatedAt = new Date().toISOString();
 			// execute 可能持有重命名前读取的元数据；结束时重新读取，避免覆盖并发保存的手动标题。
 			const latest = this.store.readSession(metadata.ownerId, metadata.sessionId);
@@ -998,6 +1019,33 @@ function readStringArray(value: unknown, field: string): string[] {
 	if (!Array.isArray(value) || value.some((item) => typeof item !== "string"))
 		throw new AppError("INVALID_INPUT", 400, `${field} 必须是文本数组`);
 	return [...new Set(value.map((item) => item.trim()).filter(Boolean))];
+}
+
+// 流式快照和最终结果共用请求边界，缺少起点时不累计其他轮次。
+function roundUsage(
+	branch: SessionEntry[],
+	startId: string | undefined,
+	live?: Extract<Extract<SessionEntry, { type: "message" }>["message"], { role: "assistant" }>,
+) {
+	const start = startId ? branch.findIndex((entry) => entry.id === startId) : -1;
+	if (start < 0) return;
+	const total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 };
+	const add = (usage: NonNullable<typeof live>["usage"]) => {
+		total.input += usage.input;
+		total.output += usage.output;
+		total.cacheRead += usage.cacheRead;
+		total.cacheWrite += usage.cacheWrite;
+		total.totalTokens += usage.totalTokens;
+		total.cost += usage.cost.total;
+	};
+	for (let index = start + 1; index < branch.length; index++) {
+		const entry = branch[index];
+		if (entry.type === "custom" && entry.customType === "pcb.request_state") break;
+		if (entry.type === "message" && entry.message.role === "assistant" && entry.message !== live)
+			add(entry.message.usage);
+	}
+	if (live) add(live.usage);
+	return total.totalTokens > 0 ? total : undefined;
 }
 
 function normalizeCapability(value: unknown): RequestCapability {

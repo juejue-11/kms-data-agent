@@ -312,10 +312,12 @@
 			return asObject(response.data);
 		}
 
-		async sendMessage(sessionId, { requestId, message, capability, onEvent, signal } = {}) {
+		async sendMessage(sessionId, { requestId, message, capability, process, attachments, onEvent, signal } = {}) {
 			// requestId 是服务端去重和断流恢复的关联键；202 或异常都由上层查询同一请求。
 			const body = { requestId, message };
 			if (capability) body.capability = capability;
+			if (process) body.process = process;
+			if (attachments?.length) body.attachments = attachments;
 			const response = await this.fetchResponse(`/api/sessions/${pathPart(sessionId)}/messages`, {
 				method: "POST",
 				headers: { Accept: "text/event-stream" },

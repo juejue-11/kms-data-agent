@@ -10,6 +10,7 @@ import { validate } from "./evidence/evidence-service.ts";
 import { createHttpServer } from "./http/app.ts";
 import { createMemoryExtension, MEMORY_EXTENSION_TOOL_NAMES } from "./memory/extension.ts";
 import { MemoryStore } from "./memory/store.ts";
+import { reviewScope } from "./reviews/agent.ts";
 import { createPiRuntime, type PiRuntime } from "./runtime/pi-runtime.ts";
 import { acquireDataLock } from "./sessions/data-lock.ts";
 import { type PcbExtensionDeps, tools } from "./tools/pcb-extension.ts";
@@ -41,11 +42,12 @@ export function createService(
 		log: (record) => console.log(JSON.stringify(record)),
 		tools: (input) => {
 			// 每个会话创建独立扩展；策略再按当前请求重置，避免串用检索状态。
+			const reviewing = reviewScope.getStore() === true;
 			const pcb = tools({
 				...input,
 				policyConfig: {
 					maxToolCalls: config.maxToolCalls,
-					allowWebSearch: config.allowWebSearch,
+					allowWebSearch: !reviewing && config.allowWebSearch,
 					allowWebOnKbError: config.allowWebOnKbError,
 				},
 				deps: {
@@ -68,6 +70,12 @@ export function createService(
 			});
 			const extensions = [...pcb.extensions];
 			const toolNames: string[] = [...pcb.toolNames];
+			if (reviewing)
+				return {
+					extensions,
+					toolNames: toolNames.filter((name) => name !== "search_web"),
+					getPolicy: pcb.getPolicy,
+				};
 			if (config.memoryEnabled) {
 				// 记忆属于可选业务事实，不自动注入全部聊天，也不替代 Pi 的会话历史。
 				extensions.push(

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { after, test } from "node:test";
+import { unzipSync } from "fflate";
 import { closeReportBrowser, createPdfReport, createPptxReport } from "../../app/cases/report-export.ts";
 import type { CaseReport, ComplaintCase } from "../../app/cases/types.ts";
 import { reportPaper } from "../../web-ui/cases/js/panels.js";
@@ -70,6 +71,32 @@ const canCreatePdf = Boolean(
 	process.env.PCB_REPORT_BROWSER || process.env.PCB_REPORT_BROWSER_CHANNEL || existsSync(edgePath),
 );
 
+const onePixelPng = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+	"base64",
+);
+const typedReportImage = {
+	attachmentId: "attachment-report-image",
+	page: 2,
+	name: "slide-2.png",
+	caption: "原始客诉图片：焊盘边缘状态",
+};
+const longReportText = Array.from(
+	{ length: 80 },
+	(_, index) => `第 ${index + 1} 段：这是用于验证长文分页的原始报告正文，内容应完整保留并可在后续页面继续阅读。`,
+).join("\n\n");
+const typedReportSection = Object.assign(
+	{ title: "客户现象", text: longReportText },
+	{ images: [typedReportImage] },
+) as CaseReport["sections"][number];
+const typedInitialReport: CaseReport = {
+	...report,
+	id: "report-initial-test",
+	title: "客户初步回复",
+	reportType: "initial",
+	sections: [typedReportSection],
+};
+
 after(closeReportBrowser);
 
 test("报告预览与 PDF 使用同一报告模板并保留版本快照", { skip: !canCreatePdf }, async () => {
@@ -89,4 +116,37 @@ test("报告预览与 PDF 使用同一报告模板并保留版本快照", { skip
 	assert.deepEqual([...pptx.subarray(0, 4)], [0x50, 0x4b, 0x03, 0x04]);
 	assert.ok(pdf.byteLength > 1000);
 	assert.ok(pptx.byteLength > 1000);
+});
+
+test("有类型报告的 PPTX 保留正文、图注，并按初步回复输出", async () => {
+	const calls: string[] = [];
+	const pptx = await createPptxReport(typedInitialReport, (image) => {
+		calls.push(`${image.attachmentId}:${image.page}:${image.name}`);
+		return onePixelPng;
+	});
+	const archive = unzipSync(pptx);
+	const slideXml = Object.entries(archive)
+		.filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+		.sort(([left], [right]) => left.localeCompare(right, undefined, { numeric: true }))
+		.map(([, bytes]) => new TextDecoder().decode(bytes))
+		.join("\n");
+	assert.deepEqual(calls, ["attachment-report-image:2:slide-2.png"]);
+	assert.ok(slideXml.includes("客户初步回复"));
+	assert.ok(slideXml.includes("客户现象"));
+	assert.ok(slideXml.includes("原始客诉图片：焊盘边缘状态"));
+	assert.ok(slideXml.includes("原始图片：slide-2.png · 第 2 页"));
+	assert.doesNotMatch(slideXml, /8D 报告/);
+	assert.ok(Object.keys(archive).filter((name) => name.startsWith("ppt/slides/slide")).length > 2);
+});
+
+test("有类型报告的 PDF 长文可分页且加载原始图片", { skip: !canCreatePdf }, async () => {
+	const calls: string[] = [];
+	const pdf = await createPdfReport(typedInitialReport, record, {}, (image) => {
+		calls.push(`${image.attachmentId}:${image.page}:${image.name}`);
+		return onePixelPng;
+	});
+	const pageCount = (pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length;
+	assert.deepEqual(calls, ["attachment-report-image:2:slide-2.png"]);
+	assert.ok(pageCount >= 2);
+	assert.ok(pdf.byteLength > 1000);
 });

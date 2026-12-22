@@ -12,14 +12,10 @@ const runStatus = document.getElementById("run-status");
 const usageStatus = document.getElementById("usage-status");
 const usageDetails = document.getElementById("usage-details");
 const usageSummary = document.getElementById("usage-summary");
-const processSelector = document.getElementById("process-selector");
-const processMenu = document.getElementById("process-menu");
 const capabilitySelector = document.getElementById("capability-selector");
-const capabilityMenu = document.getElementById("capability-menu");
-const selectedCapability = document.getElementById("selected-capability");
-const selectedCapabilityLabel = document.getElementById("selected-capability-label");
-const removeCapabilityBtn = document.getElementById("remove-capability");
-const uploadEvidenceLink = document.getElementById("upload-evidence-link");
+const attachmentInput = document.getElementById("attachment-input");
+const attachmentList = document.getElementById("attachment-list");
+const fileError = document.getElementById("file-error");
 const usageFields = {
 	input: document.getElementById("usage-input"),
 	output: document.getElementById("usage-output"),
@@ -75,7 +71,9 @@ const NEW_SESSION_TITLE = "新会话";
 const MAX_SESSION_TITLE_LENGTH = 100;
 const STANDARD_COMPARISON_CAPABILITY = "standard_comparison";
 
+let renderTools;
 const state = {
+	files: new Map(),
 	sessionId: null,
 	caseId: null,
 	caseRecord: null,
@@ -145,6 +143,7 @@ function storeComposerDraft(key = draftKey(), text = userInput.value) {
 }
 
 function restoreComposerDraft() {
+	if (fileError) fileError.textContent = "";
 	try {
 		userInput.value = sessionStorage.getItem(draftKey()) || "";
 	} catch {
@@ -188,16 +187,9 @@ function renderCapabilitySelection() {
 	const capability = currentCapability();
 	const selected = capability === STANDARD_COMPARISON_CAPABILITY;
 	syncReviewMode(selected);
-	if (selectedCapability) selectedCapability.hidden = !selected;
-	if (selectedCapabilityLabel && selected) selectedCapabilityLabel.textContent = "标准比对";
-	if (capabilitySelector) {
-		capabilitySelector.setAttribute("aria-pressed", String(selected));
-		capabilitySelector.classList.toggle("is-selected", selected);
-	}
-	if (capabilityMenu) {
-		const option = capabilityMenu.querySelector('[data-capability="standard_comparison"]');
-		option?.setAttribute("aria-checked", String(selected));
-	}
+	renderAttachments();
+	renderTools?.();
+	capabilitySelector?.setAttribute("aria-pressed", String(selected));
 	updateComposerPlaceholder();
 }
 
@@ -231,8 +223,6 @@ async function loadCaseContext(caseId, generation = state.viewGeneration) {
 	caseContextValidation.hidden = true;
 	caseContext.hidden = !caseId;
 	updateComposerPlaceholder();
-	// 上传入口指向真实的案件资料与证据页；有案件时保留案件上下文。
-	uploadEvidenceLink.href = caseId ? casePage(caseId, "evidence") : "/cases?view=evidence";
 	if (!caseId) return;
 
 	const view =
@@ -250,6 +240,7 @@ async function loadCaseContext(caseId, generation = state.viewGeneration) {
 		]);
 		if (generation !== state.viewGeneration) return;
 		state.caseRecord = record;
+		renderTools?.();
 		caseContextName.textContent = `${record.customer || "未填写客户"} · ${record.title || "未命名案件"}`;
 		caseContextValidation.textContent = `${stageName(record.stage)} · ${progressLabel(record)}`;
 		caseContextValidation.hidden = false;
@@ -322,68 +313,93 @@ function setRunStatus(text = "", isError = false) {
 function setSending(sending) {
 	sendBtn.disabled = sending;
 	userInput.disabled = sending;
+	renderTools?.();
 	stopBtn.hidden = !sending;
 	stopBtn.disabled = Boolean(state.activeRequest?.cancelling);
 	sendBtn.dataset.sending = String(sending);
 	sendBtn.setAttribute("aria-label", sending ? "正在生成回答" : "发送消息");
 	chatBox.setAttribute("aria-busy", String(sending));
-	// 生成期间输入框不可编辑，工序入口同步禁用并收起。
-	if (processSelector) {
-		processSelector.disabled = sending;
-		if (sending) closeProcessMenu();
+	if (capabilitySelector) capabilitySelector.disabled = sending;
+	renderAttachments();
+}
+
+// 未发送的附件仅留在当前页面的会话草稿里，选择时不上传。
+function renderAttachments() {
+	if (!attachmentList) return;
+	attachmentList.replaceChildren();
+	const key = capabilityKey();
+	const files = state.files.get(key) || [];
+	for (const file of files) {
+		const remove = document.createElement("button");
+		remove.type = "button";
+		remove.disabled = userInput.disabled;
+		remove.textContent = `${file.name}  ×`;
+		remove.setAttribute("aria-label", `移除 ${file.name}`);
+		remove.addEventListener("click", () => {
+			state.files.set(
+				key,
+				files.filter((item) => item !== file),
+			);
+			fileError.textContent = "";
+			renderAttachments();
+		});
+		attachmentList.appendChild(remove);
 	}
-	if (capabilitySelector) {
-		capabilitySelector.disabled = sending;
-		if (sending) closeCapabilityMenu();
+}
+function selectFiles() {
+	if (!userInput.disabled) attachmentInput?.click();
+}
+document.getElementById("attachment-button")?.addEventListener("click", selectFiles);
+attachmentInput?.addEventListener("change", () => {
+	const key = capabilityKey();
+	const files = [...(state.files.get(key) || []), ...attachmentInput.files];
+	attachmentInput.value = "";
+	if (files.length > 3 || files.reduce((size, file) => size + file.size, 0) > 8 * 1024 * 1024) {
+		fileError.textContent = "最多 3 个文件，合计不超过 8 MB。";
+		return;
 	}
-	if (removeCapabilityBtn) removeCapabilityBtn.disabled = sending;
-}
-
-// 工序选择把真实工序写进输入框，作为本轮排查的上下文，不做装饰性菜单。
-function closeProcessMenu(restoreFocus = false) {
-	if (!processMenu || processMenu.hidden) return;
-	processMenu.hidden = true;
-	processSelector.setAttribute("aria-expanded", "false");
-	if (restoreFocus) processSelector.focus();
-}
-
-function openProcessMenu() {
-	if (!processMenu || processSelector.disabled) return;
-	processMenu.hidden = false;
-	processSelector.setAttribute("aria-expanded", "true");
-	processMenu.querySelector("button")?.focus();
-}
-
-function insertProcessName(name) {
-	const token = `发生工序：${name}`;
-	const current = userInput.value.trimEnd();
-	// 同一工序不重复追加，避免用户多次点选后出现重复描述。
-	if (!current.includes(token)) userInput.value = current ? `${current}\n${token}` : token;
-	storeComposerDraft();
-	resizeUserInput();
-	closeProcessMenu();
+	if (files.some((file) => !file.size || !/[.](txt|md|markdown|csv|tsv|docx|xlsx|pdf)$/i.test(file.name))) {
+		fileError.textContent = "请选择非空文本、表格、Word 或文字版 PDF。";
+		return;
+	}
+	fileError.textContent = "";
+	state.files.set(key, files);
+	renderAttachments();
 	userInput.focus();
+});
+function encodeAttachment(file) {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve({ name: file.name, base64: String(reader.result).split(",")[1] });
+		reader.onerror = () => reject(Object.assign(new Error("文件读取失败，请重新选择。"), { status: 400 }));
+		reader.readAsDataURL(file);
+	});
 }
 
-// 能力菜单与工序菜单都属于当前输入轮次，生成期间收起并锁定，避免请求上下文中途改变。
-function closeCapabilityMenu(restoreFocus = false) {
-	if (!capabilityMenu || capabilityMenu.hidden) return;
-	capabilityMenu.hidden = true;
-	capabilitySelector?.setAttribute("aria-expanded", "false");
-	if (restoreFocus) capabilitySelector?.focus();
-}
-
-function openCapabilityMenu() {
-	if (!capabilityMenu || capabilitySelector?.disabled) return;
-	capabilityMenu.hidden = false;
-	capabilitySelector?.setAttribute("aria-expanded", "true");
-	capabilityMenu.querySelector("[data-capability]")?.focus();
-}
-
-function selectCapability(capability) {
-	if (capability !== STANDARD_COMPARISON_CAPABILITY) return;
-	setCapabilityForCurrent(capability);
-	closeCapabilityMenu(true);
+// 等待状态属于本轮助手气泡，正文和终态到达时随文本节点一起替换。
+function showThinking(request, label = "正在思考") {
+	request.phase = label;
+	if (!isVisibleRequest(request) || !request.assistant || request.streamedText || request.completedText) return;
+	const node = request.assistant.textNode;
+	const existing = node.querySelector(".thinking-label");
+	if (existing) {
+		existing.textContent = label;
+		return;
+	}
+	const indicator = document.createElement("div");
+	indicator.className = "assistant-thinking";
+	indicator.setAttribute("role", "status");
+	const title = document.createElement("span");
+	title.className = "thinking-label";
+	title.textContent = label;
+	indicator.appendChild(title);
+	for (let i = 0; i < 3; i++) {
+		const dot = document.createElement("i");
+		dot.setAttribute("aria-hidden", "true");
+		indicator.appendChild(dot);
+	}
+	node.replaceChildren(indicator);
+	scrollToLatest();
 }
 
 function currentRequest(request) {
@@ -441,6 +457,7 @@ function releaseFollowOnUserInput() {
 }
 
 function resizeUserInput() {
+	renderTools?.();
 	userInput.style.height = "auto";
 	const nextHeight = Math.max(MIN_INPUT_HEIGHT_PX, Math.min(userInput.scrollHeight, MAX_INPUT_HEIGHT_PX));
 	userInput.style.height = `${nextHeight}px`;
@@ -759,6 +776,7 @@ function renderComposerUsage({ usage, model, elapsedMs, estimatedOutput, state: 
 	usageFields.cost.textContent = hasUsage ? formatUsageCost(usage.cost) : "—";
 	usageFields.elapsed.textContent = elapsed;
 	usageFields.model.textContent = model || "—";
+	renderTools?.();
 }
 
 function renderRequestUsage(request, state = "running") {
@@ -797,7 +815,7 @@ function setMessageStatus(message, status) {
 	}
 	const statusNode = existing || document.createElement("div");
 	statusNode.className = "message-status";
-	statusNode.textContent = `\u672a\u5b8c\u6210: ${status}`;
+	statusNode.textContent = normalized === "cancelled" ? "已停止" : "未完成";
 	if (!existing) message.bubble.appendChild(statusNode);
 }
 
@@ -915,6 +933,19 @@ function addMessage(text, className, options = {}) {
 	} else {
 		textNode.textContent = text;
 	}
+	if (className === "user-message")
+		for (const name of options.attachments || []) {
+			const item = document.createElement("div");
+			item.className = "chat-file-name";
+			item.textContent = name;
+			bubble.appendChild(item);
+		}
+	if (className === "user-message" && options.process) {
+		const marker = document.createElement("div");
+		marker.className = "message-capability";
+		marker.textContent = `发生工序 · ${options.process}`;
+		bubble.appendChild(marker);
+	}
 	bubble.appendChild(textNode);
 	if (options.capability)
 		setMessageCapability({ bubble, textNode }, options.capability, className === "ai-message" ? "assistant" : "user");
@@ -923,7 +954,7 @@ function addMessage(text, className, options = {}) {
 	if (options.status && options.status !== "succeeded") {
 		const status = document.createElement("div");
 		status.className = "message-status";
-		status.textContent = `\u672a\u5b8c\u6210: ${options.status}`;
+		status.textContent = options.status === "cancelled" ? "已停止" : "未完成";
 		bubble.appendChild(status);
 	}
 	wrap.appendChild(bubble);
@@ -973,12 +1004,19 @@ function renderLiveRequest(request) {
 			lastUser.querySelector(".msg-text")?.textContent === request.messageText
 		)
 			lastUser.dataset.requestId = request.requestId;
-		else addMessage(request.messageText, "user-message", { requestId: request.requestId });
+		else
+			addMessage(request.messageText, "user-message", {
+				requestId: request.requestId,
+				attachments: request.attachments,
+				capability: request.capability,
+			});
 	}
 	let assistant = findRequestMessage(request.requestId, "ai-message");
 	if (!assistant) assistant = addMessage("", "ai-message", { requestId: request.requestId }).wrap;
 	request.assistant = messageHandle(assistant);
-	updateAssistant(request.assistant, request.streamedText);
+	if (request.streamedText || request.completedText)
+		updateAssistant(request.assistant, request.streamedText || request.completedText);
+	else showThinking(request, request.phase);
 }
 
 function renderHistory(messages) {
@@ -989,15 +1027,10 @@ function renderHistory(messages) {
 		addWelcome();
 		return;
 	}
-	if (state.sessionId && !state.capabilities.has(state.sessionId)) {
-		const latestCapability = [...messages]
-			.reverse()
-			.map((message) => message?.capability)
-			.find((capability) => capability === STANDARD_COMPARISON_CAPABILITY);
-		state.capabilities.set(state.sessionId, latestCapability || null);
-	}
+	// 历史只恢复最后一轮的反馈，已发送的工序和比对选项不覆盖当前草稿。
+	const latest = messages.at(-1);
 	renderCapabilitySelection();
-	let latestUsage;
+	const latestUsage = latest?.role === "assistant" ? latest : null;
 	for (const message of messages) {
 		const role = String(message.role || "").toLowerCase();
 		const className = role === "user" ? "user-message" : "ai-message";
@@ -1012,11 +1045,12 @@ function renderHistory(messages) {
 			citationValidation: message.citationValidation,
 			sources: message.sources,
 			capability: message.capability,
+			process: message.process,
+			attachments: message.attachments,
 			standardComparison,
 			// 请求状态只属于助手回答；挂到用户消息上会留下永久的“未完成: running”标签。
 			status: role === "assistant" ? message.status : undefined,
 		});
-		if (role === "assistant" && isRecord(message.usage)) latestUsage = message;
 	}
 	if (latestUsage)
 		renderComposerUsage({
@@ -1052,13 +1086,15 @@ function renderFinal(request, final) {
 	const reply = typeof result.reply === "string" ? result.reply : typeof result.text === "string" ? result.text : "";
 	const status = String(result.status || "");
 	const fallback =
-		result.errorCode === "MODEL_CONNECTION_ERROR"
-			? "模型服务连接失败，请检查本机网络或代理设置后重试。"
-			: result.errorCode
-				? `请求状态：${status || "failed"}\n错误：${result.errorCode}`
-				: status
-					? `请求状态：${status}`
-					: "服务未返回回答。";
+		result.errorCode === "CHAT_FILE_TOO_LONG"
+			? "附件文字超过 5 万字，请拆分后重试。"
+			: result.errorCode === "CHAT_FILE_UNREADABLE"
+				? "未能读取附件，请检查文件是否损坏，或换用可复制文字的文件。"
+				: result.errorCode === "MODEL_CONNECTION_ERROR"
+					? "模型服务连接失败，请检查本机网络或代理设置后重试。"
+					: status === "cancelled" || status === "canceled"
+						? request.streamedText || request.completedText || "已停止生成。"
+						: "未能生成回答，请重试。";
 	const standardComparison =
 		status === "succeeded" ? window.PcbStandardComparison?.normalize(result.standardComparison) : null;
 	updateAssistant(request.assistant, reply || (standardComparison ? "" : fallback), {
@@ -1073,9 +1109,7 @@ function renderFinal(request, final) {
 	request.elapsedMs = result.elapsedMs;
 	stopUsageClock(request);
 	renderRequestUsage(request, "complete");
-	if (status === "succeeded") setRunStatus("已完成");
-	else if (status) setRunStatus(`请求状态：${status}`, status !== "cancelled" && status !== "canceled");
-	else setRunStatus("");
+	setRunStatus("");
 }
 
 function setActiveRequest(request) {
@@ -1104,6 +1138,17 @@ function finishRequest(request, final) {
 	clearReconcileTimer(request);
 	stopUsageClock(request);
 	state.runs.delete(request.sessionId);
+	const result = terminalResult(final) || asObject(final);
+	if (request.files?.length && (result.errorCode?.startsWith("CHAT_FILE_") || request.uploadRejected)) {
+		state.files.set(request.sessionId, request.files);
+		state.capabilities.set(request.sessionId, request.capability);
+		storeComposerDraft(`pcb.chatDraft.${request.sessionId}`, request.originalText);
+		if (isVisibleRequest(request)) {
+			userInput.value = request.originalText;
+			renderCapabilitySelection();
+			resizeUserInput();
+		}
+	}
 	const visible = isVisibleRequest(request);
 	if (state.activeRequest === request) state.activeRequest = null;
 	if (visible) {
@@ -1127,7 +1172,12 @@ async function reconcileRequest(request) {
 			return;
 		}
 		request.connectionLost = true;
+		request.usageSnapshot = stateResponse.usage || request.usageSnapshot;
+		request.model = stateResponse.model || request.model;
+		if (Number.isFinite(stateResponse.elapsedMs)) request.startedAt = Date.now() - stateResponse.elapsedMs;
+		showThinking(request, stateResponse.knowledge?.status === "searching" ? "正在查找资料" : "正在思考");
 		if (isVisibleRequest(request)) {
+			renderRequestUsage(request);
 			setRunStatus("请求仍在服务端运行，可停止或稍后刷新状态");
 			setSending(true);
 		}
@@ -1200,7 +1250,9 @@ function refreshSessionTitleAfterAcceptedRequest(request) {
 
 async function sendMessage() {
 	// 同一会话同时只允许一个请求；其他会话的运行不阻塞当前会话输入。
-	const text = userInput.value.trim();
+	const originalText = userInput.value.trim();
+	const files = state.files.get(capabilityKey()) || [];
+	const text = originalText || (files.length ? "请分析附件内容。" : "");
 	if (
 		!text ||
 		(state.sessionId && state.runs.has(state.sessionId)) ||
@@ -1211,6 +1263,7 @@ async function sendMessage() {
 		return;
 	let sessionId = state.sessionId;
 	const previousDraftKey = draftKey();
+	if (fileError) fileError.textContent = "";
 	if (state.caseId && !state.caseRecord) {
 		setRunStatus("案件无法打开。请返回工作台核对案件。", true);
 		return;
@@ -1229,11 +1282,16 @@ async function sendMessage() {
 
 	const requestId = makeRequestId();
 	const capability = currentCapability(sessionId);
+
 	const request = {
 		sessionId,
+
 		requestId,
 		messageText: text,
 		capability,
+		files,
+		originalText,
+		attachments: files.map((file) => file.name),
 		assistant: undefined,
 		streamedText: "",
 		completedText: "",
@@ -1244,24 +1302,32 @@ async function sendMessage() {
 		cancelling: false,
 		connectionLost: false,
 	};
+	// 选项只作用于本轮，保留在请求和历史消息中。
+	state.files.delete("new");
+	state.files.delete(sessionId);
+	state.capabilities.delete(sessionId);
+	renderCapabilitySelection();
 	state.runs.set(sessionId, request);
 	// 只有目标会话仍是当前视图时才写 DOM；否则请求静默在后台执行。
 	if (state.sessionId === sessionId) {
 		setActiveRequest(request);
-		addMessage(text, "user-message", { requestId, capability });
+		addMessage(text, "user-message", { requestId, capability, attachments: request.attachments });
 		request.assistant = addMessage("", "ai-message", { requestId });
 		startUsageClock(request);
-		setRunStatus("正在请求模型…");
+		showThinking(request, files.length ? "正在上传附件" : "正在思考");
 	}
 	userInput.value = "";
 	storeComposerDraft(previousDraftKey, "");
 	storeComposerDraft();
 	resizeUserInput();
 	try {
+		const attachments = files.length ? await Promise.all(files.map(encodeAttachment)) : undefined;
+		if (!currentRequest(request)) return;
 		const result = await api.sendMessage(sessionId, {
 			requestId,
 			message: text,
 			capability,
+			attachments,
 			signal: request.controller.signal,
 			onEvent: (event) => {
 				if (!currentRequest(request)) return;
@@ -1269,11 +1335,22 @@ async function sendMessage() {
 				if (["request_started", "message_delta", "message_completed", "request_finished"].includes(event?.type))
 					refreshSessionTitleAfterAcceptedRequest(request);
 				const visible = isVisibleRequest(request);
-				if (visible) workspace.updateKnowledge(event);
+				if (event.type === "attachments_reading") showThinking(request, "正在读取附件");
+				else if (
+					event.type === "attachments_ready" ||
+					event.type === "tool_completed" ||
+					event.type === "request_started"
+				)
+					showThinking(request);
+				else if (event.type === "knowledge_snapshot")
+					showThinking(request, event.payload?.status === "searching" ? "正在查找资料" : "正在思考");
+				else if (event.type === "tool_started") showThinking(request, eventStatus(event));
 				const status = eventStatus(event);
-				if (status && visible) setRunStatus(status);
+				if (status && visible && ["retrying", "context_compacting"].includes(event.type))
+					showThinking(request, status);
 				if (event?.type === "message_delta") {
 					const delta = typeof asObject(event.payload).delta === "string" ? event.payload.delta : "";
+					if (!delta) return;
 					request.streamedText += delta;
 					if (visible) {
 						updateAssistant(request.assistant, request.streamedText);
@@ -1281,6 +1358,7 @@ async function sendMessage() {
 					}
 				} else if (event?.type === "usage_snapshot") {
 					const payload = asObject(event.payload);
+
 					if (isRecord(payload.usage)) request.usageSnapshot = payload.usage;
 					if (typeof payload.model === "string") request.model = payload.model;
 					if (visible) renderRequestUsage(request);
@@ -1320,6 +1398,7 @@ async function sendMessage() {
 		if (!currentRequest(request)) return;
 		if (error?.name === "AbortError") return;
 		if (error?.status && error.status < 500) {
+			request.uploadRejected = true;
 			finishRequest(request, { status: "failed", reply: error.message, errorCode: error.code, sources: [] });
 			return;
 		}
@@ -1354,6 +1433,7 @@ async function stopMessage() {
 	const request = state.activeRequest;
 	if (!request || request.cancelling) return;
 	request.cancelling = true;
+	showThinking(request, "正在停止");
 	setSending(true);
 	setRunStatus("正在停止请求…");
 	try {
@@ -1415,8 +1495,8 @@ function showEmptySession() {
 	state.viewGeneration += 1;
 	detachActiveRequest();
 	closeEvidencePreview();
-	closeCapabilityMenu();
 	state.sessionId = null;
+	state.files.delete("new");
 	state.capabilities.delete("new");
 	void loadCaseContext(null);
 	restoreComposerDraft();
@@ -1506,7 +1586,6 @@ async function selectSession(sessionId) {
 	state.viewGeneration = generation;
 	detachActiveRequest();
 	closeEvidencePreview();
-	closeCapabilityMenu();
 	state.sessionId = sessionId;
 	renderCapabilitySelection();
 	restoreComposerDraft();
@@ -1668,6 +1747,8 @@ async function deleteSession(sessionId) {
 	setRunStatus("正在删除会话…");
 	try {
 		await api.deleteSession(sessionId);
+		state.files.delete(sessionId);
+		state.capabilities.delete(sessionId);
 		storeComposerDraft(`pcb.chatDraft.${sessionId}`, "");
 		state.sessionListVersion += 1;
 		state.sessions = state.sessions.filter((session) => session.sessionId !== sessionId);
@@ -1702,7 +1783,8 @@ async function deleteSession(sessionId) {
 
 newSessionBtn.addEventListener("click", () => {
 	workspace.setCollapsed(true);
-	state.capabilities.set("new", currentCapability());
+	// 新对话从空白选项开始，旧会话的草稿仍可继续编辑。
+	state.capabilities.delete("new");
 	renderCapabilitySelection();
 	void createSession().catch((error) => {
 		setConnection(false, error.message);
@@ -1715,90 +1797,7 @@ refreshSessionsBtn.addEventListener("click", () => {
 sendBtn.addEventListener("click", () => void sendMessage());
 stopBtn.addEventListener("click", () => void stopMessage());
 
-if (processSelector && processMenu) {
-	processSelector.addEventListener("click", () => {
-		if (processMenu.hidden) openProcessMenu();
-		else closeProcessMenu(true);
-	});
-	processMenu.addEventListener("click", (event) => {
-		const option = event.target instanceof Element ? event.target.closest("[data-process]") : null;
-		if (option) insertProcessName(option.dataset.process);
-	});
-	// 菜单内支持方向键移动，Tab 离开时关闭，和侧栏会话菜单行为一致。
-	processMenu.addEventListener("keydown", (event) => {
-		const options = Array.from(processMenu.querySelectorAll("button"));
-		if (event.key === "Tab") {
-			closeProcessMenu();
-			return;
-		}
-		if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-		event.preventDefault();
-		const index = options.indexOf(document.activeElement);
-		const next =
-			event.key === "Home"
-				? 0
-				: event.key === "End"
-					? options.length - 1
-					: (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
-		options[next].focus();
-	});
-	document.addEventListener("pointerdown", (event) => {
-		if (processMenu.hidden) return;
-		// 菜单已移出工具按钮容器，点击菜单项本身不能触发关闭。
-		if (processMenu.contains(event.target)) return;
-		if (processSelector.closest(".composer-tool-wrap")?.contains(event.target)) return;
-		closeProcessMenu();
-	});
-	document.addEventListener("keydown", (event) => {
-		if (event.key === "Escape" && !processMenu.hidden) closeProcessMenu(true);
-	});
-}
-
-if (capabilitySelector && capabilityMenu) {
-	capabilitySelector.addEventListener("click", () => {
-		if (capabilityMenu.hidden) openCapabilityMenu();
-		else closeCapabilityMenu(true);
-	});
-	capabilityMenu.addEventListener("click", (event) => {
-		const option = event.target instanceof Element ? event.target.closest("[data-capability]") : null;
-		if (option) selectCapability(option.dataset.capability);
-	});
-	capabilityMenu.addEventListener("keydown", (event) => {
-		const options = Array.from(capabilityMenu.querySelectorAll("[data-capability]"));
-		if (event.key === "Tab") {
-			closeCapabilityMenu();
-			return;
-		}
-		if (event.key === "Escape") {
-			event.preventDefault();
-			closeCapabilityMenu(true);
-			return;
-		}
-		if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-		event.preventDefault();
-		const index = options.indexOf(document.activeElement);
-		const next =
-			event.key === "Home"
-				? 0
-				: event.key === "End"
-					? options.length - 1
-					: (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
-		options[next]?.focus();
-	});
-	removeCapabilityBtn?.addEventListener("click", () => {
-		if (removeCapabilityBtn.disabled) return;
-		setCapabilityForCurrent(null);
-		capabilitySelector?.focus();
-	});
-	document.addEventListener("pointerdown", (event) => {
-		if (capabilityMenu.hidden) return;
-		if (capabilityMenu.contains(event.target) || capabilitySelector.contains(event.target)) return;
-		closeCapabilityMenu();
-	});
-	document.addEventListener("keydown", (event) => {
-		if (event.key === "Escape" && !capabilityMenu.hidden) closeCapabilityMenu(true);
-	});
-}
+capabilitySelector?.addEventListener("click", () => chooseMode(!currentCapability()));
 
 usageDetails.addEventListener("pointerenter", (event) => {
 	if (event.pointerType !== "mouse") return;
@@ -1888,8 +1887,24 @@ updateFollowState();
 // 兼容旧的比对链接，在会话恢复后应用指定能力。
 const initialReview = launchParams.get("mode") === "review";
 import("/cases/graph.js")
-	.then(({ mountChatActions }) => {
+	.then(({ mountChatActions, mountAssistantTools }) => {
 		mountChatActions(document.getElementById("chat-actions"), () => newSessionBtn.click());
+		// 新组件就绪后再替换原生入口，脚本加载失败时仍可正常提问。
+		if (!mountAssistantTools) return;
+		const update = mountAssistantTools({
+			onAttach: selectFiles,
+			onCompare: () => chooseMode(!currentCapability()),
+		});
+		renderTools = () =>
+			update({
+				session: state.sessionId,
+				compare: Boolean(currentCapability()),
+				locked: userInput.disabled,
+				usage: usageStatus.dataset.state,
+
+				fields: Object.fromEntries(Object.entries(usageFields).map(([key, value]) => [key, value.textContent])),
+			});
+		renderTools();
 	})
 	.catch(() => {
 		// 组件加载失败时仍可从会话抽屉创建对话。

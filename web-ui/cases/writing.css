@@ -1,0 +1,38 @@
+/* 编辑和阅读共用一张文档，历史、章节和导出按需展开。 */
+#case-app .writing { display:grid;grid-template-rows:auto minmax(0,1fr);gap:0;overflow:hidden;padding:0;border:0;border-radius:0;background:#ebeef5;box-shadow:none;min-width:0 }
+.writing-tools,.writing-paper header,.writing-dialog footer,.writing-brand {display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.writing-tools {padding:10px 18px;background:white;border-bottom:1px solid #dedfea;justify-content:flex-start;font-size:13px;color:var(--pcb-muted)}
+.writing select {max-width:100%;font:inherit;color:var(--pcb-ink);font-size:14px;padding:8px;background:white;border:1px solid #d8dceb;border-radius:6px}
+.writing-scroll {overflow:auto;min-height:0;min-width:0;padding:20px;scroll-padding:20px;overscroll-behavior:contain}
+.writing-paper {margin:auto;background:white;max-width:900px;padding:clamp(18px,4vw,66px);font-size:15px;line-height:1.85;overflow-wrap:anywhere;color:#243246;min-height:100%}
+.writing-brand {color:#5057bb;font-weight:650;border-bottom:2px solid #555cbb;padding-bottom:10px;margin-bottom:22px}
+.writing-brand small,.writing-meta,.writing-paper details {color:#626d82;font-weight:400;font-size:13px}
+.writing-paper :is(textarea,input:not([type=checkbox])) {display:block;font:inherit;color:inherit;border:0;padding:3px 0;width:100%;min-width:0;resize:none;background:transparent;border-radius:2px;line-height:1.85;box-sizing:border-box}
+.writing-paper :is(textarea,input:not([type=checkbox])):hover {background:#f7f8fc}
+.writing-paper :is(textarea,input):focus {outline:2px solid #989be1;outline-offset:4px}
+.writing-paper input[data-title],.writing-paper h2 {font-size:clamp(19px,2vw,26px);line-height:1.45;font-weight:700;margin:0 0 8px}
+.writing-paper section {padding:18px 0;border-top:1px solid #e7e9f1}
+.writing-meta {margin-bottom:22px}
+.writing-paper h3 {font-size:17px;margin:0;color:#25385e}
+.writing-paper p,.writing-dialog p {white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0}
+.writing-paper summary {cursor:pointer}
+.writing-paper label {display:block;margin-top:8px}
+.writing-paper figure {margin:14px auto;text-align:center;color:#59637a;font-size:13px}
+.writing-paper figure img {max-width:100%;max-height:340px}
+.writing-paper input[data-caption] {text-align:center}
+.writing-menu :is(button,a) {display:block;width:100%;font:inherit;text-align:left;color:var(--pcb-ink);background:white;border:none;padding:10px;cursor:pointer;overflow-wrap:anywhere}
+.writing-menu button:hover {background:#f0efff}
+.writing-menu small {display:block;color:var(--pcb-muted);margin-top:5px}
+#write-export {width:175px}
+.writing-dialog {width:min(600px,90vw);max-height:80dvh;overflow:auto;border:none;border-radius:8px;padding:24px;color:var(--pcb-ink);font-size:14px;line-height:1.7}
+.writing-dialog::backdrop {background:#17234255}
+.writing-dialog h2 {font-size:18px;margin:0 0 16px}
+.writing-dialog footer {position:sticky;bottom:0;background:white;padding-top:16px;justify-content:flex-end}
+.writing-images {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0}
+.writing-images button {cursor:pointer;border:1px solid #dedfea;background:white;padding:8px}
+.writing-images button:hover {border-color:var(--pcb-action)}
+.writing-images img {width:100%;height:125px;object-fit:contain}
+@media(max-width:760px){.writing-tools{gap:4px;padding:6px}.writing-scroll{padding:4px}.writing-tools .desk-actions{margin-left:0}.writing-tools select{font-size:12px;padding:6px}.writing-paper{font-size:14px}.writing-paper header{gap:3px}.writing-paper h3{font-size:15px}.writing-tools .btn{font-size:12px;min-height:30px;padding:5px 9px}#case-app .case-detail-main.is-report:has(.writing){min-height:58dvh;overflow:auto}}
+
+/* 隐藏的返回链接不参与顶栏布局。 */
+#case-return[hidden] { display:none; }

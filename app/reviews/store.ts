@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { AppError, requireId } from "../contracts/protocol.ts";
 import { atomicJson } from "../sessions/session-store.ts";
+
+import { reviewExamples } from "./examples.ts";
 
 export type ReviewDecision = "pending" | "missing" | "match" | "difference";
 
@@ -26,7 +28,22 @@ export interface ReviewControl {
 	aoi: string;
 }
 
+export interface ReviewDocument {
+	internal?: boolean;
+	id: string;
+	name: string;
+	text: string;
+}
+export interface ReviewSuggestion {
+	clauseId: string;
+	decision: ReviewDecision;
+	risk: string;
+	action: string;
+	evidence: string;
+}
 export interface ReviewTask {
+	documents?: ReviewDocument[];
+	suggestions?: ReviewSuggestion[];
 	id: string;
 	revision: number;
 	title: string;
@@ -159,7 +176,22 @@ function parseControl(value: unknown, index: number, clauseIds: Set<string>, sto
 
 function parseTask(value: unknown, stored = false): ReviewTask {
 	const raw = plainObject(value, "task");
-	keys(raw, ["id", "revision", "title", "part", "customerRevision", "clauses", "controls", "updatedAt"], "task");
+	keys(
+		raw,
+		[
+			"id",
+			"revision",
+			"title",
+			"part",
+			"customerRevision",
+			"clauses",
+			"controls",
+			"updatedAt",
+			"documents",
+			"suggestions",
+		],
+		"task",
+	);
 	const id = text(raw.id, "任务编号", true, 64);
 	if (!reviewIdPattern.test(id)) throw new AppError("REVIEW_RECOVERY_FAILED", 500, "规格审查任务编号无效");
 	const taskRevision = revision(raw.revision, "任务版本");
@@ -174,7 +206,42 @@ function parseTask(value: unknown, stored = false): ReviewTask {
 	);
 	const updatedAt = text(raw.updatedAt, "更新时间", true, 80);
 	if (Number.isNaN(Date.parse(updatedAt))) throw new AppError("REVIEW_RECOVERY_FAILED", 500, "规格审查更新时间无效");
-	return { id, revision: taskRevision, title, part, customerRevision, clauses, controls, updatedAt };
+	// 老任务没有资料和机器建议，按空集合恢复。
+	const documents = list(raw.documents ?? [], "规格资料", 8).map((value) => {
+		const doc = plainObject(value, "规格资料");
+		return {
+			...(doc.internal === true ? { internal: true } : {}),
+			id: requireId(doc.id),
+			name: text(doc.name, "文件名", true, 200),
+			text: text(doc.text, "资料正文", true, 100000),
+		};
+	});
+	const suggestions = list(raw.suggestions ?? [], "审查建议", maxClauses).map((value) => {
+		const row = plainObject(value, "审查建议");
+		const clauseId = text(row.clauseId, "关联条款", true, 64);
+		const decision = text(row.decision, "建议判定", true, 20) as ReviewDecision;
+		if (!clauseIds.has(clauseId) || !decisions.has(decision))
+			throw new AppError("INVALID_INPUT", 400, "审查建议与条款不匹配");
+		return {
+			clauseId,
+			decision,
+			risk: text(row.risk, "风险", false, 1000),
+			action: text(row.action, "建议", false, 1000),
+			evidence: text(row.evidence, "对照依据", false, 3000),
+		};
+	});
+	return {
+		id,
+		revision: taskRevision,
+		title,
+		part,
+		customerRevision,
+		clauses,
+		controls,
+		updatedAt,
+		...(documents.length ? { documents } : {}),
+		...(suggestions.length ? { suggestions } : {}),
+	};
 }
 
 function validateOwner(ownerId: string): string {
@@ -221,12 +288,28 @@ export class ReviewStore {
 
 	list(ownerId: string): ReviewTask[] {
 		const root = this.ownerRoot(ownerId);
-		if (!existsSync(root)) return [];
-		return readdirSync(root)
-			.filter((file) => file.endsWith(".json") && reviewIdPattern.test(file.slice(0, -5)))
+		const initialized = existsSync(root);
+		const files = (initialized ? readdirSync(root) : []).filter(
+			(file) => file.endsWith(".json") && reviewIdPattern.test(file.slice(0, -5)),
+		);
+		// 仅首次创建目录时生成样例，用户清空任务后保留空列表。
+		if (!initialized) {
+			return reviewExamples.map((example) => {
+				const task = parseTask({ ...example, id: randomUUID(), revision: 1, updatedAt: new Date().toISOString() });
+				atomicJson(this.path(ownerId, task.id), { schemaVersion, ownerId, task } satisfies PersistedReview);
+				return task;
+			});
+		}
+		return files
 			.map((file) => this.read(ownerId, file.slice(0, -5)))
 			.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 			.map(clone);
+	}
+
+	remove(ownerId: string, id: string, expected: unknown): void {
+		// 删除前核对归属和版本，避免误删其他窗口刚保存的内容。
+		const current = this.getVersion(ownerId, id, expected);
+		unlinkSync(this.path(ownerId, current.id));
 	}
 
 	create(ownerId: string, input: unknown): ReviewTask {
@@ -247,6 +330,19 @@ export class ReviewStore {
 		return clone(task);
 	}
 
+	// 解析和推理期间允许人工保存，写回结果前重新检查版本。
+	getVersion(ownerId: string, id: string, expected: unknown): ReviewTask {
+		const current = this.read(ownerId, requireId(id));
+		if (revision(expected, "任务版本") !== current.revision)
+			throw new AppError("REVIEW_CONFLICT", 409, "任务已更新，请刷新后重试");
+		return current;
+	}
+	saveAnalysis(ownerId: string, task: ReviewTask): ReviewTask {
+		this.getVersion(ownerId, task.id, task.revision);
+		const next = parseTask({ ...task, revision: task.revision + 1, updatedAt: new Date().toISOString() });
+		atomicJson(this.path(ownerId, task.id), { schemaVersion, ownerId, task: next } satisfies PersistedReview);
+		return next;
+	}
 	update(ownerId: string, id: string, input: unknown): ReviewTask {
 		validateOwner(ownerId);
 		const current = this.read(ownerId, requireId(id));
@@ -269,7 +365,24 @@ export class ReviewStore {
 		const controls = list(raw.controls, "工序控制清单", maxControls).map((item, index) =>
 			parseControl(item, index, clauseIds, false),
 		);
+		// 料号、版次或对照内容改变时旧建议失效，人工判定和备注独立保存。
+		const suggestions = current.suggestions?.filter((s) => {
+			const old = current.clauses.find((c) => c.id === s.clauseId);
+			const edited = clauses.find((c) => c.id === s.clauseId);
+			return (
+				old &&
+				edited &&
+				current.part === (raw.part ?? "") &&
+				current.customerRevision === (raw.customerRevision ?? "") &&
+				old.customer === edited.customer &&
+				old.reference === edited.reference &&
+				old.item === edited.item &&
+				old.source === edited.source
+			);
+		});
 		const next: ReviewTask = {
+			...(current.documents ? { documents: current.documents } : {}),
+			...(suggestions?.length ? { suggestions } : {}),
 			id: current.id,
 			revision: current.revision + 1,
 			title: text(raw.title, "评审任务名称", true, 200),

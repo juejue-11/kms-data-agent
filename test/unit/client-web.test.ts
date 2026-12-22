@@ -295,8 +295,6 @@ async function loadWebHarness(): Promise<WebHarness> {
 		"sidebar-expand-btn",
 		"sidebar-backdrop",
 		"welcome-template",
-		"knowledge-status",
-		"knowledge-status-text",
 		"send-btn",
 		"stop-btn",
 		"user-input",
@@ -1585,9 +1583,10 @@ test("browser groups sessions by calendar day and operates the keyboard accessib
 });
 
 // 折叠/展开可逆；知识库状态只由检索事件更新，不根据会话连接伪报在线。
-test("browser toggles the sidebar and reports knowledge retrieval state from actual events", async () => {
+test("browser shows progress inside the active reply until the first nonempty delta", async () => {
 	const harness = await loadWebHarness();
 	const shell = harness.document.getElementById("app-shell")!;
+	const phases: (string | undefined)[] = [];
 	// 会话抽屉默认收起，先从可见入口展开，再验证双向切换。
 	assert.equal(shell.classList.contains("sidebar-collapsed"), true);
 	harness.document.getElementById("sidebar-expand-btn")!.trigger("click");
@@ -1600,21 +1599,21 @@ test("browser toggles the sidebar and reports knowledge retrieval state from act
 	assert.equal(harness.document.getElementById("sidebar-expand-btn")!.hidden, true);
 	await (harness.controller.selectSession as (sessionId: string) => Promise<void>)("s1");
 	harness.api.sendMessage = async (_sessionId, options) => {
-		options.onEvent?.({ type: "tool_started", payload: { backend: "ragflow" } });
-		assert.equal(harness.document.getElementById("knowledge-status")!.dataset.state, "checking");
-		options.onEvent?.({
-			type: "tool_completed",
-			payload: { toolName: "search_knowledge_base", backend: "local", status: "degraded" },
-		});
-		assert.equal(harness.document.getElementById("knowledge-status")!.dataset.state, "degraded");
-		options.onEvent?.({ type: "tool_completed", payload: { backend: "ragflow", status: "failed" } });
-		assert.equal(harness.document.getElementById("knowledge-status")!.dataset.state, "offline");
+		const label = () => harness.chatBox.querySelector(".thinking-label")?.textContent;
+		phases.push(label());
+		options.onEvent?.({ type: "knowledge_snapshot", payload: { status: "searching" } });
+		phases.push(label());
 		options.onEvent?.({ type: "tool_completed", payload: { backend: "ragflow", status: "ok" } });
+		options.onEvent?.({ type: "message_delta", payload: { delta: "" } });
+		phases.push(label());
+		options.onEvent?.({ type: "message_delta", payload: { delta: "回" } });
+		phases.push(label());
 		return { kind: "stream", status: 200, final: { status: "succeeded", reply: "完成" }, lastEvent: null };
 	};
 	harness.input.value = "排查孔铜异常";
 	await (harness.controller.sendMessage as () => Promise<void>)();
-	assert.equal(harness.document.getElementById("knowledge-status")!.dataset.state, "connected");
+	assert.deepEqual(phases, ["正在思考", "正在查找资料", "正在思考", undefined]);
+	assert.equal(harness.chatBox.querySelector(".assistant-thinking"), null);
 });
 
 // 输入法确认候选词和 Shift+Enter 不发送，普通 Enter 只发送一次。
@@ -1634,4 +1633,18 @@ test("browser preserves IME composition and multiline input before sending with 
 	harness.input.trigger("keydown", { key: "Enter", preventDefault() {} });
 	await new Promise<void>((resolve) => setImmediate(resolve));
 	assert.equal(sends, 1);
+});
+
+test("停止生成后清除等待动画，保留已输出的文字", async () => {
+	const harness = await loadWebHarness();
+	await (harness.controller.selectSession as (id: string) => Promise<void>)("s1");
+	harness.api.sendMessage = async (_session, options) => {
+		options.onEvent?.({ type: "message_delta", payload: { delta: "已有部分回答" } });
+		return { kind: "stream", status: 200, final: { status: "cancelled", reply: "" }, lastEvent: null };
+	};
+	harness.input.value = "检查";
+	await (harness.controller.sendMessage as () => Promise<void>)();
+	assert.match(elementText(harness.chatBox), /已有部分回答/);
+	assert.equal(harness.chatBox.querySelector(".assistant-thinking"), null);
+	assert.equal(harness.state.activeRequest, null);
 });

@@ -95,7 +95,6 @@
                         </div>
                     </div>
                 </div>
-                <div id="knowledge-status" class="knowledge-status" data-state="checking" role="status" title="显示最近一次知识库检索状态"><span class="knowledge-status-dot"></span><span id="knowledge-status-text">知识库未检索</span></div>
             </header>
 
             <div id="chat-box" class="chat-box" role="region" aria-label="对话内容" tabindex="0"></div>
@@ -104,40 +103,14 @@
                 <button id="jump-to-latest" class="jump-to-latest" type="button" hidden aria-label="跳至最新消息">跳至最新</button>
                 <div class="input-area">
                     <textarea id="user-input" rows="1" aria-label="描述 PCB 异常现象" placeholder="描述你遇到的 PCB 异常现象…"></textarea>
+                    <div id="file-error" role="alert"></div>
+                    <div id="attachment-list" class="attachment-list" aria-live="polite"></div>
                     <div class="composer-toolbar">
+                        <div id="assistant-tools"></div>
                         <div class="composer-toolbar-left">
-                            <!-- 对话接口只接收文本，报告与图片上传走客诉工作台的资料与证据入口。 -->
-                            <!-- 次要操作以已有图标为主，名称通过 aria-label 和 title 保留。 -->
-                            <a id="upload-evidence-link" class="composer-tool" href="/cases?view=evidence" aria-label="上传资料或证据" title="上传资料或证据">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-upload"/></svg>
-                            </a>
-                            <div class="composer-tool-wrap capability-tool-wrap">
-                                <button id="capability-selector" class="composer-tool" type="button" aria-label="选择能力" aria-haspopup="menu" aria-expanded="false" aria-controls="capability-menu" aria-pressed="false" title="选择能力">
-                                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-document"/></svg>
-                                </button>
-                                <div id="capability-menu" class="capability-menu" role="menu" aria-label="选择本轮能力" hidden>
-                                    <div class="capability-menu-heading">本轮能力</div>
-                                    <button class="capability-option" type="button" role="menuitemradio" data-capability="standard_comparison">
-                                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-document"/></svg>
-                                        <span class="capability-option-copy">
-                                            <strong>标准比对</strong>
-
-                                        </span>
-                                    </button>
-                                </div>
-                            </div>
-                            <div id="selected-capability" class="capability-chip" hidden>
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-document"/></svg>
-                                <span id="selected-capability-label">标准比对</span>
-                                <button id="remove-capability" type="button" aria-label="移除标准比对能力" title="移除标准比对能力">
-                                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
-                                </button>
-                            </div>
-                            <div class="composer-tool-wrap">
-                                <button id="process-selector" class="composer-tool" type="button" aria-label="选择工序" aria-haspopup="menu" aria-expanded="false" aria-controls="process-menu" title="选择工序">
-                                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-factory"/></svg>
-                                </button>
-                            </div>
+                            <input id="attachment-input" type="file" multiple accept=".txt,.md,.markdown,.csv,.tsv,.docx,.xlsx,.pdf" hidden>
+                            <button id="attachment-button" class="composer-tool" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-upload"/></svg><span>添加附件</span></button>
+                            <button type="button" id="capability-selector" class="composer-tool" aria-pressed="false">标准比对</button>
                             <div id="usage-status" class="composer-usage" data-state="idle" role="status" aria-live="polite">
                                 <details id="usage-details" class="composer-usage-details">
                                     <summary id="usage-summary">本轮用量</summary>
@@ -165,20 +138,6 @@
                                 <button id="send-btn" class="pcb-primary-action" type="button" aria-label="发送消息" title="发送消息"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-send"/></svg><span>发送</span></button>
                             </div>
                         </div>
-                    </div>
-                    <!-- 选中工序后写入输入框，作为本轮排查的真实上下文；菜单从输入框上方展开。 -->
-                    <div id="process-menu" class="process-menu" role="menu" aria-label="选择发生工序" hidden>
-                        <button type="button" role="menuitem" data-process="开料">开料</button>
-                        <button type="button" role="menuitem" data-process="内层图形">内层图形</button>
-                        <button type="button" role="menuitem" data-process="压合">压合</button>
-                        <button type="button" role="menuitem" data-process="钻孔">钻孔</button>
-                        <button type="button" role="menuitem" data-process="沉铜与板电">沉铜与板电</button>
-                        <button type="button" role="menuitem" data-process="外层图形">外层图形</button>
-                        <button type="button" role="menuitem" data-process="阻焊">阻焊</button>
-                        <button type="button" role="menuitem" data-process="表面处理">表面处理</button>
-                        <button type="button" role="menuitem" data-process="成型">成型</button>
-                        <button type="button" role="menuitem" data-process="电测">电测</button>
-                        <button type="button" role="menuitem" data-process="终检">终检</button>
                     </div>
                 </div>
             </div>
